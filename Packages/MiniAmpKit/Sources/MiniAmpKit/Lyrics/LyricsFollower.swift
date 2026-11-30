@@ -28,14 +28,32 @@ public final class LyricsFollower {
     /// Where playback is, and whether it's moving.
     public typealias Clock = @MainActor () -> (time: Duration, isRunning: Bool)
 
+    /// Schedules a wakeup and returns its cancellation handler.
+    typealias ScheduleWakeup = @MainActor (
+        Duration, @escaping @MainActor () -> Void
+    ) -> @MainActor () -> Void
+
     @ObservationIgnored private let clock: Clock
-    @ObservationIgnored private var wakeup: Task<Void, Never>?
+    @ObservationIgnored private let scheduleWakeup: ScheduleWakeup
+    @ObservationIgnored private var cancelWakeup: (@MainActor () -> Void)?
 
     /// Wakes this long after a line is due, so the clock has surely passed it.
     static let margin: Duration = .milliseconds(15)
 
-    public init(clock: @escaping Clock) {
+    public convenience init(clock: @escaping Clock) {
+        self.init(clock: clock) { delay, wake in
+            let task = Task {
+                try? await Task.sleep(for: delay, tolerance: .milliseconds(10))
+                guard !Task.isCancelled else { return }
+                wake()
+            }
+            return { task.cancel() }
+        }
+    }
+
+    init(clock: @escaping Clock, scheduleWakeup: @escaping ScheduleWakeup) {
         self.clock = clock
+        self.scheduleWakeup = scheduleWakeup
     }
 
     /// Follows `player`, starting over on every seek, pause, resume, and track change.
@@ -47,13 +65,13 @@ public final class LyricsFollower {
         observe(player)
     }
 
-    isolated deinit { wakeup?.cancel() }
+    isolated deinit { cancelWakeup?() }
 
     /// Reads the clock and schedules the next change. Call it when playback jumps; the
     /// `player:` initializer does that itself.
     public func resync() {
-        wakeup?.cancel()
-        wakeup = nil
+        cancelWakeup?()
+        cancelWakeup = nil
         guard let lyrics, lyrics.isSynced else {
             if position != LyricsPosition() { position = LyricsPosition() }
             return
@@ -64,9 +82,7 @@ public final class LyricsFollower {
         if new != position { position = new }
         guard running, let next = lyrics.nextChange(after: now) else { return }
         let delay = max(next - now, .zero) + Self.margin
-        wakeup = Task { [weak self] in
-            try? await Task.sleep(for: delay, tolerance: .milliseconds(10))
-            guard !Task.isCancelled else { return }
+        cancelWakeup = scheduleWakeup(delay) { [weak self] in
             self?.resync()
         }
     }

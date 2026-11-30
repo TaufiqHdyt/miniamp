@@ -117,48 +117,69 @@ import Testing
         #expect(lyrics.nextChange(after: .seconds(4)) == nil)
     }
 
-    /// A clock that runs from `base` while `running`, set by the test.
-    @MainActor final class FakeClock {
-        var base: Duration = .zero
-        var started = ContinuousClock.now
+    @MainActor final class ManualPlayback {
+        var time: Duration = .zero
         var running = true
-        var now: Duration { running ? base + (ContinuousClock.now - started) : base }
-        func jump(to time: Duration) { base = time; started = .now }
+        private(set) var wakeup: (delay: Duration, action: @MainActor () -> Void)?
+
+        func makeFollower() -> LyricsFollower {
+            LyricsFollower(clock: { (self.time, self.running) }, scheduleWakeup: scheduleWakeup)
+        }
+
+        private func scheduleWakeup(
+            _ delay: Duration, _ action: @escaping @MainActor () -> Void
+        ) -> @MainActor () -> Void {
+            #expect(wakeup == nil)
+            wakeup = (delay, action)
+            return { [weak self] in self?.wakeup = nil }
+        }
+
+        func wake(after expectedDelay: Duration) throws {
+            let scheduled = try #require(wakeup)
+            #expect(scheduled.delay == expectedDelay)
+            time += scheduled.delay
+            scheduled.action()
+        }
     }
 
     @MainActor
-    @Test func followerWakesForEachLineAndResyncsOnSeek() async throws {
+    @Test func followerWakesForEachLineAndResyncsOnSeek() throws {
         let quick = Lyrics(lrc: "[00:00.10]a\n[00:00.20]b\n[00:00.30]c\n[00:30.00]much later")
-        let clock = FakeClock()
-        let follower = LyricsFollower { (clock.now, clock.running) }
+        let playback = ManualPlayback()
+        let follower = playback.makeFollower()
         follower.lyrics = quick
         #expect(follower.position.line == nil)
-        #expect(await waitFor { follower.position.line == 2 })
+        try playback.wake(after: .milliseconds(115))
+        #expect(follower.position.line == 0)
+        try playback.wake(after: .milliseconds(100))
+        #expect(follower.position.line == 1)
+        try playback.wake(after: .milliseconds(100))
+        #expect(follower.position.line == 2)
 
         // A seek back before the first line, then a resync, shows nothing sung.
-        clock.jump(to: .milliseconds(50))
+        playback.time = .milliseconds(50)
         follower.resync()
         #expect(follower.position.line == nil)
-        #expect(await waitFor { follower.position.line == 0 })
+        try playback.wake(after: .milliseconds(65))
+        #expect(follower.position.line == 0)
 
         // Paused past a line: it shows that line, and doesn't move on.
-        clock.running = false
-        clock.jump(to: .milliseconds(250))
+        playback.running = false
+        playback.time = .milliseconds(250)
         follower.resync()
         #expect(follower.position.line == 1)
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(follower.position.line == 1)
+        #expect(playback.wakeup == nil)
 
         follower.lyrics = nil
         #expect(follower.position == LyricsPosition())
     }
 
     @MainActor
-    @Test func offsetShiftsTheLyrics() async throws {
-        let clock = FakeClock()
-        clock.running = false
-        clock.jump(to: .milliseconds(150))
-        let follower = LyricsFollower { (clock.now, clock.running) }
+    @Test func offsetShiftsTheLyrics() throws {
+        let playback = ManualPlayback()
+        playback.running = false
+        playback.time = .milliseconds(150)
+        let follower = playback.makeFollower()
         follower.lyrics = Lyrics(lrc: "[00:00.10]a\n[00:00.20]b\n[00:00.30]c")
         #expect(follower.position.line == 0)
         // Sooner: at 0.15 s the lyrics are at 0.25 s.
@@ -175,23 +196,16 @@ import Testing
 
         // While playing, it still wakes for each (shifted) line.
         follower.offset = .milliseconds(100)
-        clock.jump(to: .zero)
-        clock.running = true
+        playback.time = .zero
+        playback.running = true
         follower.resync()
         // At 0 s of playback the lyrics are at 0.1 s: line a has just started.
         #expect(follower.position.line == 0)
-        #expect(await waitFor { follower.position.line == 2 })
-    }
-
-    /// Polls on the main actor (where the follower lives) for up to 2 seconds.
-    @MainActor
-    func waitFor(_ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(2)
-        while ContinuousClock.now < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
+        try playback.wake(after: .milliseconds(115))
+        #expect(follower.position.line == 1)
+        try playback.wake(after: .milliseconds(100))
+        #expect(follower.position.line == 2)
+        #expect(playback.wakeup == nil)
     }
 }
 
