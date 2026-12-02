@@ -27,7 +27,7 @@ struct LyricsEditor: View {
     static let nudge = Duration.milliseconds(100)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             header
             Picker("Mode", selection: $mode) {
                 Text("Text").tag(Mode.text)
@@ -64,7 +64,7 @@ struct LyricsEditor: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text("Lyrics: \(target.info.track.title)").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
             Text([target.info.artistName, target.info.albumTitle].compactMap { $0 }.joined(separator: " — "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -75,8 +75,8 @@ struct LyricsEditor: View {
 
     private var textMode: some View {
         let lyrics = Lyrics(lrc: text)
-        return HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
+        return HStack(alignment: .top, spacing: Theme.Spacing.m) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 TextEditor(text: $text)
                     .lyricsTextEditorStyle()
                 ForEach(notes(lyrics), id: \.self) { note in
@@ -93,9 +93,9 @@ struct LyricsEditor: View {
             Section(lyrics.isSynced ? "As Shown" : "As Shown (Not Timed)") {
                 ForEach(lyrics.lines) { line in
                     let side = VoiceSide(line)
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
                         if let time = line.time {
-                            Text(LyricsDocument.format(time)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Text(LyricsDocument.format(time)).font(Theme.Typography.timecode).foregroundStyle(.secondary)
                         }
                         Text(verbatim: line.text.isEmpty ? "♪" : line.text)
                             .foregroundStyle(line.text.isEmpty ? .secondary : .primary)
@@ -107,8 +107,8 @@ struct LyricsEditor: View {
             }
         }
         .listStyle(.inset)
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).strokeBorder(.quaternary))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .fieldSurface()
     }
 
     /// What to know about the text as written.
@@ -140,7 +140,7 @@ struct LyricsEditor: View {
     private var isPlayingThisSong: Bool { app.player.queue.current == target.url }
 
     private var syncMode: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             syncBar
             ScrollViewReader { proxy in
                 ScrollView {
@@ -149,10 +149,9 @@ struct LyricsEditor: View {
                             syncRow(index).id(index)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, Theme.Spacing.xs)
                 }
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).strokeBorder(syncFocused ? Color.accentColor.opacity(0.6) : .secondary.opacity(0.3)))
+                .fieldSurface(Theme.Palette.editor, focused: syncFocused)
                 .focusable()
                 .focusEffectDisabled()
                 .focused($syncFocused)
@@ -177,7 +176,7 @@ struct LyricsEditor: View {
     }
 
     private var syncBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.m) {
             if isPlayingThisSong {
                 Button { app.perform { try await app.player.togglePlayPause() } } label: {
                     Image(systemName: app.player.state == .playing ? "pause.fill" : "play.fill")
@@ -207,7 +206,7 @@ struct LyricsEditor: View {
     private func syncRow(_ index: Int) -> some View {
         let line = document.lines[index]
         let isSelected = selected == index
-        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+        return HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
             Text(line.times.first.map(LyricsDocument.format) ?? "--:--.--")
                 .font(.body.monospacedDigit())
                 .foregroundStyle(line.times.isEmpty ? .tertiary : .secondary)
@@ -217,8 +216,8 @@ struct LyricsEditor: View {
                 .foregroundStyle(words.isEmpty ? .secondary : .primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.xs)
         .background(isSelected ? Color.accentColor.opacity(syncFocused ? 0.25 : 0.12) : .clear)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
@@ -271,7 +270,7 @@ struct LyricsEditor: View {
     // MARK: Saving
 
     private var footer: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.m) {
             Button("Remove Lyrics…", role: .destructive) { confirmsRemoval = true }
                 .disabled(target.source.map(isFromOnline) ?? true)
                 .help("Take the lyrics out of the song")

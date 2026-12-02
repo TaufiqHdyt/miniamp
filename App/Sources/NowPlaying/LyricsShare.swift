@@ -35,10 +35,10 @@ struct LyricsShareSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 20) {
+            HStack(alignment: .top, spacing: Theme.Spacing.l) {
                 picker
                     .frame(width: 280)
-                VStack(spacing: 8) {
+                VStack(spacing: Theme.Spacing.s) {
                     Group {
                         if let preview {
                             Image(nsImage: preview).resizable().aspectRatio(contentMode: .fit)
@@ -75,7 +75,7 @@ struct LyricsShareSheet: View {
                 }
             }
             .disabled(selected.isEmpty)
-            .padding(16)
+            .padding(Theme.Spacing.inset)
         }
         .frame(width: 280 + Self.previewWidth + 60)
         .task {
@@ -100,7 +100,7 @@ struct LyricsShareSheet: View {
             Toggle(isOn: Binding(get: { isOn }, set: { on in
                 if on { selected.insert(line.id) } else { selected.remove(line.id) }
             })) {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(verbatim: line.text)
                     ForEach(target.extras[line.id] ?? [], id: \.self) { Text(verbatim: $0).font(.caption).foregroundStyle(.secondary) }
                 }
@@ -181,9 +181,9 @@ struct LyricsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.inset) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         Text(verbatim: line.text)
                             .font(.system(size: 30, weight: .bold))
                             .foregroundStyle(.white)
@@ -198,7 +198,7 @@ struct LyricsCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 32)
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Spacing.m) {
                 Group {
                     if let cover {
                         Image(nsImage: cover).resizable().aspectRatio(contentMode: .fill)
@@ -209,7 +209,7 @@ struct LyricsCard: View {
                 }
                 .frame(width: 52, height: 52)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(verbatim: title).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
                     if let artist, !artist.isEmpty {
                         Text(verbatim: artist).font(.system(size: 14)).foregroundStyle(.white.opacity(0.72))

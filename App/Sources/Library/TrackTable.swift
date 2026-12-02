@@ -676,7 +676,7 @@ private final class TrackCell: NSTableCellView {
         if column == .artwork { return showArtwork(info.track.artworkKey, from: artwork) }
         if column == .title, isCurrentTitle != isCurrent {
             isCurrentTitle = isCurrent
-            label.font = isCurrent ? .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold) : column.font
+            label.font = isCurrent ? Theme.Typography.playingTrackTitle : column.font
             applyTitleColour()
         }
         var symbol: String?

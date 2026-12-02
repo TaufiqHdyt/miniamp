@@ -11,7 +11,7 @@ struct ArtistsView: View {
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130, maximum: 180), spacing: Theme.Spacing.l)],
-                      spacing: Theme.Spacing.l + 2) {
+                      spacing: Theme.Spacing.page) {
                 ForEach(artists) { artist in
                     NavigationLink(value: LibraryDestination.artist(artist.id, name: artist.name)) {
                         ArtistTile(artist: artist, artwork: library.artwork)
@@ -59,12 +59,12 @@ private struct ArtistTile: View {
                 .clipShape(Circle())
                 .elevation(hovering ? .lifted : .tile)
                 .scaleEffect(hovering ? 1.02 : 1)
-            Text(artist.name).font(.callout.weight(.semibold)).lineLimit(1).padding(.top, Theme.Spacing.xs)
+            Text(artist.name).font(Theme.Typography.itemTitle).lineLimit(1).padding(.top, Theme.Spacing.xs)
             Text(CountFormat.songs(artist.trackCount)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .hoverAnimation(hovering)
     }
 }
 
@@ -107,7 +107,7 @@ struct AlbumsView: View {
     var body: some View {
         let shown = shown
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: Theme.Spacing.l)], spacing: 22) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: Theme.Spacing.l)], spacing: Theme.Spacing.page) {
                 ForEach(shown) { album in
                     AlbumLink(app: app, library: library, album: album, width: nil)
                 }

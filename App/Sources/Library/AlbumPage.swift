@@ -71,7 +71,7 @@ struct AlbumPageView: View {
                 }
             }
         }
-        .padding(.horizontal, Theme.Spacing.page - Theme.Spacing.s)
+        .padding(.horizontal, Theme.Spacing.inset)
     }
 
     private func footer(_ album: AlbumSummary) -> some View {

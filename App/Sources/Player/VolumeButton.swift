@@ -55,18 +55,18 @@ struct VolumeButton: View {
         .accessibilityLabel("Volume")
         .accessibilityValue(percent(volume))
         .popover(isPresented: $showsSlider, arrowEdge: .top) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: "speaker.fill").foregroundStyle(.secondary).imageScale(.small)
                 Slider(value: Binding(get: { Double(player.appVolume) }, set: { player.appVolume = Float($0) }), in: 0...1)
                     .controlSize(.small)
                     .frame(width: 140)
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary).imageScale(.small)
                 Text(percent(player.appVolume))
-                    .font(.caption.monospacedDigit())
+                    .font(Theme.Typography.timecode)
                     .foregroundStyle(.secondary)
                     .frame(width: 34, alignment: .trailing)
             }
-            .padding(12)
+            .padding(Theme.Spacing.m)
         }
     }
 

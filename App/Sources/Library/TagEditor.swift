@@ -53,13 +53,13 @@ struct TagEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.inset) {
             header
             Form {
                 ForEach([Field.title, .artist, .album, .albumArtist, .genre], id: \.self) { field in
                     row(field)
                 }
-                HStack(spacing: 16) {
+                HStack(spacing: Theme.Spacing.inset) {
                     ForEach([Field.year, .trackNumber, .discNumber], id: \.self) { field in
                         row(field).frame(maxWidth: 140)
                     }
@@ -94,7 +94,7 @@ struct TagEditor: View {
 
     /// The lyrics in the song's tags: plain, or LRC with times.
     private var lyricsField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text("Lyrics").font(.callout)
             TextEditor(text: Binding(get: { lyrics ?? "" }, set: { lyrics = $0 }))
                 .lyricsTextEditorStyle()
@@ -107,7 +107,7 @@ struct TagEditor: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(tracks.count == 1 ? tracks[0].track.title : CountFormat.songs(tracks.count))
                 .accessibilityAddTraits(.isHeader)
                 .font(.headline)

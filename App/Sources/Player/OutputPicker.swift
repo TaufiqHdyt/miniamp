@@ -15,7 +15,7 @@ struct OutputPanel: View {
         let computer = rows.filter { $0.kind != .airPlay }
         let airPlay = rows.filter { $0.kind == .airPlay }
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             HStack {
                 Text("Audio Output").font(.headline)
                 Spacer()
@@ -23,11 +23,11 @@ struct OutputPanel: View {
             }
             section("Computer", computer)
             if !airPlay.isEmpty {
-                Divider().padding(.vertical, 4)
+                Divider().padding(.vertical, Theme.Spacing.xs)
                 section("Speakers & TVs", airPlay)
             }
         }
-        .padding(12)
+        .padding(Theme.Spacing.m)
         .frame(width: 300)
     }
 
@@ -36,7 +36,7 @@ struct OutputPanel: View {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, Theme.Spacing.xs)
             ForEach(rows) { row in
                 DeviceRow(row: row, player: player)
             }
@@ -59,14 +59,14 @@ private struct DeviceRow: View {
     private var selected: Bool { player.outputDevice == row.device }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.m) {
             Image(systemName: symbol)
-                .font(.system(size: 13))
+                .font(.body)
                 .foregroundStyle(selected ? .white : .primary)
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary)))
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(row.name).lineLimit(1).truncationMode(.tail)
                 if selected, let volume = player.volume {
                     Slider(value: Binding(get: { Double(volume) }, set: { player.setVolume(Float($0)) }), in: 0...1)
@@ -78,12 +78,12 @@ private struct DeviceRow: View {
             Spacer(minLength: 0)
 
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 16))
+                .font(.title3)
                 .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(hovering && !selected ? AnyShapeStyle(.quaternary.opacity(0.5)) : AnyShapeStyle(.clear)))
+        .padding(.horizontal, Theme.Spacing.xs)
+        .padding(.vertical, Theme.Spacing.xs)
+        .interactiveSurface(hovered: hovering && !selected)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture {

@@ -23,8 +23,8 @@ struct MainWindow: View {
             $0.disablesAnimations = true
         }
         .toolbar(removing: .title)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .toolbarBackground(Color(nsColor: .windowBackgroundColor), for: .windowToolbar)
+        .background(Theme.Palette.window)
+        .toolbarBackground(Theme.Palette.window, for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .frame(minWidth: 860, minHeight: 520)
         .background(WindowKeyboard(app: app).allowsHitTesting(false))
@@ -149,7 +149,7 @@ struct MainWindow: View {
             case .artist(_, let name), .artistSongs(_, let name): return name
             }
         }
-        if app.isSearching { return "Search" }
+        if app.isSearching { return "Search Results" }
         if case .playlist(let id) = selection {
             return app.playlists.first { $0.id == id }?.name ?? selection.title
         }
@@ -168,6 +168,7 @@ struct MainWindow: View {
     private var librarySearch: some View {
         HStack(spacing: Theme.Spacing.s) {
             Image(systemName: "magnifyingglass")
+                .imageScale(.small)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             TextField("Search library", text: Binding(get: { app.searchText }, set: updateLibrarySearch))
@@ -177,9 +178,7 @@ struct MainWindow: View {
                 .focused($searchFocused)
                 .onSubmit {
                     guard app.isSearching else { return }
-                    searchFocused = false
-                    NSApp.keyWindow?.makeFirstResponder(nil)
-                    app.contentFocusRequests += 1
+                    focusLibraryContent()
                 }
                 .onChange(of: app.searchFocusRequests, initial: true) { _, request in
                     guard request > handledSearchRequest else { return }
@@ -191,34 +190,37 @@ struct MainWindow: View {
                     updateLibrarySearch("")
                     searchFocused = true
                 } label: {
-                    Label("Clear Search", systemImage: "xmark.circle.fill")
+                    Label("Clear Library Search", systemImage: "xmark.circle.fill")
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
                 .foregroundStyle(.secondary)
-                .help("Clear Search")
+                .help("Clear Library Search")
             } else if !searchFocused {
                 Text("⌘F")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, Theme.Spacing.xs)
+                    .padding(.vertical, Theme.Spacing.xxs)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
                     .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, Theme.Spacing.s)
-        .frame(width: 224, height: 28)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                .strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(0.14))
-                .allowsHitTesting(false)
-        }
+        .frame(width: 264, height: Theme.Control.compact)
+        .fieldSurface(Theme.Palette.field, focused: searchFocused)
+        .disabled(app.library == nil)
         .onExitCommand {
             updateLibrarySearch("")
-            searchFocused = false
-            NSApp.keyWindow?.makeFirstResponder(nil)
-            app.contentFocusRequests += 1
+            focusLibraryContent()
         }
+    }
+
+    private func focusLibraryContent() {
+        searchFocused = false
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        app.contentFocusRequests += 1
     }
 
     private func selectLibraryPage(_ item: SidebarItem) {

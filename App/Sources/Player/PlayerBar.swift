@@ -12,7 +12,7 @@ struct PlayerBar: View {
             NowPlayingSummary(entry: current, artwork: app.library?.artwork, app: app)
                 .frame(minWidth: sideWidth, maxWidth: .infinity, alignment: .leading)
 
-            VStack(spacing: 4) {
+            VStack(spacing: Theme.Spacing.xs) {
                 TransportButtons(app: app)
                 // While the next song loads, its length, from its tags.
                 SeekBar(player: player, loadingDurationMs: current?.url == app.currentURL ? current?.durationMs : nil)
@@ -47,7 +47,7 @@ struct PlayerBar: View {
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, Theme.Spacing.s)
         .frame(maxWidth: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.Palette.window)
         // Re-read when the track changes, or when the library does (a retagged file).
         .task(id: CurrentKey(url: app.currentURL, revision: app.library?.revision ?? 0)) {
             guard let url = app.currentURL else {
@@ -82,7 +82,7 @@ private struct NowPlayingSummary: View {
     let app: AppState
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.m) {
             Button { app.toggleNowPlaying() } label: {
                 ArtworkView(key: entry?.artworkKey, artwork: artwork,
                             fileURL: entry?.inLibrary == false ? entry?.url : nil, size: .small, cornerRadius: Theme.Radius.small)
@@ -95,7 +95,7 @@ private struct NowPlayingSummary: View {
             .accessibilityLabel(app.fullView == nil ? "Show Now Playing" : "Back to the Library")
             .help("Now Playing (⌘3)")
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 if let entry, let album = entry.albumId {
                     Button(entry.title) { app.show(.album(album, title: entry.album)) }
                         .buttonStyle(BarLinkStyle())
@@ -162,7 +162,7 @@ private struct TransportButtons: View {
 
     var body: some View {
         let player = app.player
-        HStack(spacing: 18) {
+        HStack(spacing: Theme.Spacing.inset) {
             Toggle(isOn: Binding(get: { player.isShuffled }, set: { player.setShuffle($0) })) {
                 Image(systemName: "shuffle")
                     .symbolEffect(.bounce, value: reduceMotion ? false : player.isShuffled)
@@ -187,7 +187,7 @@ private struct TransportButtons: View {
                 Image(systemName: player.state == .playing || player.state == .preparing ? "pause.fill" : "play.fill")
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .foregroundStyle(Self.transportColour)
-                    .font(.title2)
+                    .font(Theme.Typography.transportIcon)
                     .frame(width: 24)
             }
             .focusable(false)
@@ -269,7 +269,7 @@ private struct SignalSummary: View {
             }
             if let warning = player.deviceWarning {
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.Palette.warning)
                     .accessibilityLabel(warning)
                     .help(warning)
             }
@@ -323,13 +323,10 @@ private struct PlayerBarIcon: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 14, weight: .medium))
+            .font(Theme.Typography.controlIcon)
             .foregroundStyle(isEnabled ? (active ? Color.accentColor : Color.primary) : Color.secondary)
-            .frame(width: 30, height: 30)
-            .background {
-                RoundedRectangle(cornerRadius: Theme.Radius.small)
-                    .fill(active ? Color.accentColor.opacity(0.14) : Color.primary.opacity(hovering && isEnabled ? 0.08 : 0))
-            }
+            .frame(width: Theme.Control.compact, height: Theme.Control.compact)
+            .interactiveSurface(hovered: hovering && isEnabled, selected: active, radius: Theme.Radius.small)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
     }

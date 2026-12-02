@@ -9,7 +9,7 @@ struct EqualizerView: View {
     private static let sliderHeight: CGFloat = 150
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             HStack {
                 Toggle("Equalizer", isOn: $player.equalizer.isEnabled)
                     .toggleStyle(.switch)
@@ -26,7 +26,7 @@ struct EqualizerView: View {
                 .fixedSize()
             }
 
-            HStack(alignment: .bottom, spacing: 6) {
+            HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
                 band(value: $player.equalizer.preamp, label: "Pre")
                 Divider().frame(height: Self.sliderHeight + 30)
                 ForEach(Equalizer.frequencies.indices, id: \.self) { index in
@@ -46,16 +46,16 @@ struct EqualizerView: View {
                 }
                 .font(.callout)
             } else if let clip = clippingHint {
-                Label(clip, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
+                Label(clip, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.Palette.warning).font(.callout)
             }
         }
-        .padding(20)
+        .padding(Theme.Spacing.l)
         .fixedSize()
     }
 
     /// A vertical slider with its value above and its band below. Double-click the value to reset it.
     private func band(value: Binding<Float>, label: String) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Theme.Spacing.xs) {
             // "0", never "+0" or "−0".
             Text(value.wrappedValue.rounded() == 0 ? "0" : String(format: "%+.0f", value.wrappedValue))
                 .font(.caption2.monospacedDigit())

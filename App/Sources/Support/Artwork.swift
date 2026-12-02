@@ -111,7 +111,7 @@ struct ArtworkView: View {
     /// For files outside the library: read the cover from the file's tags.
     var fileURL: URL? = nil
     var size: ArtworkSize = .medium
-    var cornerRadius: CGFloat = 4
+    var cornerRadius: CGFloat = Theme.Radius.small
 
     @State private var loaded: NSImage?
     @State private var loadedID = ""

@@ -146,7 +146,7 @@ private struct StatsContent: View {
                 ChartSection(title: "Day of the week") { WeekdayChart(byWeekday: stats.byWeekday) }
             }
             if !stats.topTracks.isEmpty {
-                Shelf(title: "Top songs", contents: stats.topTracks.map { AnyHashable($0.item.id) }) {
+                Shelf(title: "Top songs", contents: stats.topTracks.map { AnyHashable($0.item.id) }, horizontalInset: 0) {
                     ForEach(stats.topTracks, id: \.item.id) { entry in
                         let card = rankCard(entry.item.track.title, subtitle: entry.item.artistName,
                                             artworkKey: entry.item.track.artworkKey, plays: entry.plays, listened: entry.listened)
@@ -163,15 +163,8 @@ private struct StatsContent: View {
                     }
                 }
             }
-            if !stats.topArtists.isEmpty {
-                Shelf(title: "Top artists", contents: stats.topArtists.map { AnyHashable($0.item) }) {
-                    ForEach(stats.topArtists, id: \.item) { entry in
-                        rankCard(entry.item, plays: entry.plays, listened: entry.listened, symbol: "person")
-                    }
-                }
-            }
             if !stats.topAlbums.isEmpty {
-                Shelf(title: "Top albums", contents: stats.topAlbums.map { AnyHashable($0.item.id) }) {
+                Shelf(title: "Top albums", contents: stats.topAlbums.map { AnyHashable($0.item.id) }, horizontalInset: 0) {
                     ForEach(stats.topAlbums, id: \.item.id) { entry in
                         let card = rankCard(entry.item.title, subtitle: entry.item.artist,
                                             artworkKey: entry.item.artworkKey, plays: entry.plays, listened: entry.listened)
@@ -184,10 +177,13 @@ private struct StatsContent: View {
                     }
                 }
             }
-            if !stats.topGenres.isEmpty {
-                Shelf(title: "Top genres", contents: stats.topGenres.map { AnyHashable($0.item) }) {
-                    ForEach(stats.topGenres, id: \.item) { entry in
-                        rankCard(entry.item, plays: entry.plays, listened: entry.listened, symbol: "music.note")
+            if !stats.topArtists.isEmpty || !stats.topGenres.isEmpty {
+                pairedSections {
+                    if !stats.topArtists.isEmpty {
+                        RankedPlayList(title: "Top artists", entries: stats.topArtists)
+                    }
+                    if !stats.topGenres.isEmpty {
+                        RankedPlayList(title: "Top genres", entries: stats.topGenres)
                     }
                 }
             }
@@ -196,23 +192,17 @@ private struct StatsContent: View {
     }
 
     private func rankCard(_ title: String, subtitle: String? = nil, artworkKey: String? = nil,
-                          plays: Int, listened: Duration, symbol: String? = nil) -> some View {
+                          plays: Int, listened: Duration) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Group {
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.largeTitle)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
-                } else {
-                    ArtworkView(key: artworkKey, artwork: library.artwork, size: .small,
-                                cornerRadius: Theme.Radius.medium)
-                }
-            }
-            .frame(width: 128, height: 128)
-            .accessibilityHidden(true)
-            Text(title).font(.callout.weight(.semibold)).lineLimit(1)
-            if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            ArtworkView(key: artworkKey, artwork: library.artwork, size: .small, cornerRadius: Theme.Radius.medium)
+                .frame(width: 128, height: 128)
+                .accessibilityHidden(true)
+            Text(title).font(Theme.Typography.itemTitle).lineLimit(1)
+            Text(subtitle ?? "")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1, reservesSpace: true)
+                .accessibilityHidden(subtitle == nil)
             Text(plays == 1 ? "1 play" : "\(plays) plays").font(.caption).foregroundStyle(.secondary)
         }
         .frame(width: 128, alignment: .leading)
@@ -228,7 +218,7 @@ private struct StatsContent: View {
     }
 
     private var headline: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Text(stats.year.map { "In \(String($0)), you listened for \(Listening.long(stats.listened))." }
                  ?? "You've listened for \(Listening.long(stats.listened)).")
                 .font(.title2.bold())
@@ -258,6 +248,47 @@ private struct StatsContent: View {
             StatCard(value: stats.longestStreak.formatted(), label: "Day streak")
                 .help("The most days in a row with something played")
         }
+    }
+}
+
+private struct RankedPlayList: View {
+    let title: String
+    let entries: [ListeningStats.Ranked<String>]
+    @Environment(\.statsChartColor) private var chartColor
+
+    var body: some View {
+        let maxPlays = max(entries.map(\.plays).max() ?? 0, 1)
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Text(title).font(Theme.Typography.sectionTitle).accessibilityAddTraits(.isHeader)
+            ForEach(entries, id: \.item) { entry in
+                let plays = entry.plays == 1 ? "1 play" : "\(entry.plays.formatted()) plays"
+                let listened = Listening.long(entry.listened)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                        Text(verbatim: entry.item)
+                            .font(Theme.Typography.itemTitle)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(plays)
+                            .font(Theme.Typography.timecode)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+                    GeometryReader { geometry in
+                        Capsule()
+                            .fill(chartColor)
+                            .frame(width: geometry.size.width * CGFloat(entry.plays) / CGFloat(maxPlays))
+                    }
+                    .frame(height: Theme.Spacing.xs)
+                    .background(.quaternary, in: Capsule())
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: entry.item))
+                .accessibilityValue(Text("\(plays), \(listened)"))
+                .help("\(entry.item) · \(listened)")
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -294,7 +325,7 @@ private struct ChartSection<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             content
         }
@@ -313,12 +344,12 @@ private struct Tooltip: View {
     let value: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text(value).font(.callout.bold().monospacedDigit())
         }
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .padding(.horizontal, Theme.Spacing.s).padding(.vertical, Theme.Spacing.xs)
+        .background(Theme.Palette.window, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
         .elevation(.card)
     }
 }
@@ -468,7 +499,6 @@ private struct WeekdayChart: View {
     }
 }
 
-/// Ranked names with a bar for their plays.
 private extension EnvironmentValues {
     @Entry var statsChartColor: Color = .accentColor
 }

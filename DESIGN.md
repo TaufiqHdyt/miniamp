@@ -51,7 +51,7 @@ Phases 1 and 2 can go in either order; 1 first is suggested, since it's small, a
 
 ### Phase 0: Foundations (#56)
 
-- `App/Sources/Design/`: tokens for spacing, corner radii, type, shadows, and how strongly each surface takes the cover tint.
+- `Shared/Theme.swift` defines spacing, radii, typography, colors, and elevation for the app and widget. `App/Sources/Design/` holds shared SwiftUI components and surface styles. Use native SwiftUI text and control styles where they already provide the right hierarchy.
 - A `Glass` modifier: Liquid Glass on macOS 26 and later, the current material on 15.
 - Components: `pageTitle` (the page's name, count, and controls in the toolbar), `HeroHeader` (a large cover over a wash of its colours), `Shelf` (a horizontal row with See All), `ArtworkTile`, `PlayShuffleButtons`, `StatCard`.
 - The 21 hard-coded colours and font sizes in views move to tokens.

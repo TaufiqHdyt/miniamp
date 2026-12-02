@@ -91,7 +91,7 @@ struct Sidebar: View {
         .listStyle(.sidebar)
         .focusable(false)
         .scrollContentBackground(.hidden)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.Palette.window)
         .safeAreaInset(edge: .bottom) {
             if let library { LibraryStatus(library: library) { app.run(.addFolder) } }
         }
@@ -198,7 +198,7 @@ private struct LibraryStatus: View {
                 }
                 if let message = library.lastError {
                     Label(message, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.Palette.warning)
                         .lineLimit(2)
                         .help(message)
                 }
@@ -211,6 +211,6 @@ private struct LibraryStatus: View {
             .padding(.horizontal, Theme.Spacing.m)
             .padding(.vertical, Theme.Spacing.s)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.Palette.window)
     }
 }

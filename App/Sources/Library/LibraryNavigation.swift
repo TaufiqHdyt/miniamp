@@ -121,13 +121,13 @@ struct SongRow: View {
                         .frame(width: 36, height: 36)
                         .overlay {
                             if isCurrent {
-                                RoundedRectangle(cornerRadius: Theme.Radius.small).fill(.black.opacity(0.4))
+                                RoundedRectangle(cornerRadius: Theme.Radius.small).fill(Theme.Palette.playingArtwork)
                                 PlayingBars(isPlaying: app.player.state == .playing)
                             }
                         }
                 }
             }
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(info.track.title)
                     .fontWeight(isCurrent ? .semibold : .medium)
                     .foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
@@ -149,9 +149,8 @@ struct SongRow: View {
                 .monospacedDigit()
         }
         .padding(.horizontal, Theme.Spacing.s)
-        .padding(.vertical, leading == .cover ? 4 : 7)
-        .background(hovering ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear),
-                    in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
+        .padding(.vertical, leading == .cover ? Theme.Spacing.xs : Theme.Spacing.s)
+        .interactiveSurface(hovered: hovering)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: play)

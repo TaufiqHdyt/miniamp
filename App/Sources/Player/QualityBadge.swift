@@ -15,14 +15,14 @@ struct QualityBadge: View {
                 HStack(spacing: Theme.Spacing.xs) {
                     icon
                     Text(short)
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .font(Theme.Typography.playbackFormat)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 }
                 .fixedSize()
                 icon
             }
-            .frame(minHeight: 30)
+            .frame(minHeight: Theme.Control.compact)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -42,7 +42,7 @@ struct QualityBadge: View {
 
     private var icon: some View {
         Image(systemName: symbol)
-            .font(.system(size: 13, weight: .medium))
+            .font(.body.weight(.medium))
             .foregroundStyle(color)
     }
 
@@ -90,11 +90,10 @@ struct QualityBadge: View {
 
     private var color: Color {
         switch path.verdict {
-        case .bitPerfect, .dsdOverPCM: .green
-        case .nativeRate: .secondary
-        case .resampled, .reducedBitDepth, .dsdConverted: .orange
-        case .processed: .blue
-        case .volumeScaled: .secondary
+        case .bitPerfect, .dsdOverPCM: Theme.Palette.success
+        case .resampled, .reducedBitDepth, .dsdConverted: Theme.Palette.warning
+        case .processed: Theme.Palette.processing
+        case .nativeRate, .volumeScaled: .secondary
         }
     }
 
@@ -129,10 +128,10 @@ private struct SignalDetails: View {
     let title: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text(title).font(.headline)
             Text(headline).fixedSize(horizontal: false, vertical: true)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+            Grid(alignment: .leading, horizontalSpacing: Theme.Spacing.m, verticalSpacing: Theme.Spacing.s) {
                 GridRow {
                     Text("File").foregroundStyle(.secondary)
                     Text(path.fileDescription + (path.fileChannels == 1 ? ", mono" : ""))
@@ -164,7 +163,7 @@ private struct SignalDetails: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
+        .padding(Theme.Spacing.m)
         .frame(width: 340)
     }
 }

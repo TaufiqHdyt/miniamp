@@ -121,21 +121,39 @@ struct SearchResultsView: View {
     private var results: [TrackInfo] { rows.tracks }
     @State private var sort = TrackSort(.relevance)
     @State private var displayedQuery: String?
+    @State private var failure: (query: String, message: String)?
     private var matchesQuery: Bool { displayedQuery == query }
+    private var showsResults: Bool { matchesQuery && !results.isEmpty }
 
     static let limit = 1000
+    @MainActor private static let emptyRows = TrackRows()
 
     var body: some View {
-        TrackTable(app: app, rows: rows, sort: $sort, acceptsRequestedFocus: matchesQuery && !results.isEmpty)
-            .allowsHitTesting(matchesQuery)
+        TrackTable(app: app, rows: matchesQuery ? rows : Self.emptyRows, sort: $sort, acceptsRequestedFocus: showsResults)
+            .opacity(showsResults ? 1 : 0)
+            .allowsHitTesting(showsResults)
+            .accessibilityHidden(!showsResults)
             .overlay {
-                if matchesQuery && results.isEmpty {
+                if let failure, failure.query == query {
+                    ContentUnavailableView("Couldn't Search the Library", systemImage: "magnifyingglass",
+                                           description: Text(failure.message))
+                } else if !matchesQuery {
+                    ProgressView("Searching library…").controlSize(.small)
+                } else if results.isEmpty {
                     ContentUnavailableView.search(text: query)
                 }
             }
-            .navigationTitle("Search")
-            .pageSummary(subtitle)
+            .navigationTitle("Search Results")
+            .pageSummary("Results for “\(query)”") {
+                if showsResults {
+                    Text(resultCount)
+                        .font(Theme.Typography.timecode)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+            }
             .task(id: SearchQuery(text: query, sort: sort, revision: library.revision)) {
+                failure = nil
                 do {
                     try await Task.sleep(for: .milliseconds(120))
                     let found = try await library.search(query, sort: sort, limit: Self.limit)
@@ -144,17 +162,16 @@ struct SearchResultsView: View {
                     displayedQuery = query
                 } catch is CancellationError {
                 } catch {
-                    if !Task.isCancelled { app.error = "\(error)" }
+                    guard !Task.isCancelled else { return }
+                    displayedQuery = nil
+                    failure = (query, error.localizedDescription)
                 }
             }
     }
 
-    private var subtitle: String {
-        switch results.count {
-        case 0: ""
-        case Self.limit: "First \(CountFormat.songs(Self.limit))"
-        default: CountFormat.songs(results.count)
-        }
+    private var resultCount: String {
+        let count = CountFormat.songs(results.count)
+        return results.count == Self.limit ? "First \(count)" : count
     }
 
     private struct SearchQuery: Equatable {

@@ -38,7 +38,7 @@ struct SleepTimerButton: View {
         Menu {
             SleepTimerChoices(timer: timer)
         } label: {
-            HStack(spacing: 3) {
+            HStack(spacing: Theme.Spacing.xxs) {
                 Image(systemName: timer.isActive ? "moon.zzz.fill" : "moon.zzz")
                 switch timer.mode {
                 case .until(let deadline):

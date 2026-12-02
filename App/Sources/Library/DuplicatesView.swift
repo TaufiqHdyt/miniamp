@@ -65,7 +65,7 @@ struct DuplicatesView: View {
     /// Fingerprinting: how many songs still need it, and the progress while it runs.
     @ViewBuilder
     private var fingerprintBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.m) {
             if let progress = library.fingerprintProgress {
                 ProgressView(value: Double(progress.tracksDone), total: Double(max(progress.tracksTotal, 1)))
                     .frame(maxWidth: 200)
@@ -86,8 +86,8 @@ struct DuplicatesView: View {
             }
         }
         .font(.callout)
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .padding(.horizontal, Theme.Spacing.inset).padding(.vertical, Theme.Spacing.s)
+        .background(Theme.Palette.window)
         Divider()
     }
 
@@ -209,14 +209,14 @@ private struct DuplicateRow: View {
                 .frame(width: 36, height: 36)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Spacing.s) {
                     Text(TrackFormat.short(track)).font(.callout.weight(.semibold).monospacedDigit())
                     if isKeeper {
                         Text("Keep")
                             .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(.green.opacity(0.18), in: Capsule())
-                            .foregroundStyle(.green)
+                            .padding(.horizontal, Theme.Spacing.xs).padding(.vertical, Theme.Spacing.xxs)
+                            .background(Theme.Palette.successFill, in: Capsule())
+                            .foregroundStyle(Theme.Palette.success)
                     }
                     if track.isEvicted {
                         Image(systemName: "icloud").foregroundStyle(.secondary)
@@ -229,7 +229,7 @@ private struct DuplicateRow: View {
                     .help(track.path)
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
                 Text(TimeFormat.minutes(track.durationMs / 1000)).monospacedDigit()
                 Text("\(entry.plays) play\(entry.plays == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
             }

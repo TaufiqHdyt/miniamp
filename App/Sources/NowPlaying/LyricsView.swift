@@ -125,7 +125,7 @@ struct LyricsView: View {
                     }
                     .contextMenu { shareMenuItem(from: line) }
             }
-            sourceNotes(found).font(.callout).padding(.top, 24)
+            sourceNotes(found).font(.callout).padding(.top, Theme.Spacing.page)
         default:
             rows.font(.title3)
         }
@@ -158,7 +158,7 @@ struct LyricsView: View {
 
     /// Where the lyrics came from, and how the translation went.
     private func sourceNotes(_ found: FoundLyrics) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(sourceLabel(found.source))
             if app.showsLyricsTranslation, !translated.isEmpty { Text("Translated on this Mac") }
             if let translationError, app.showsLyricsTranslation { Text(translationError) }
@@ -242,7 +242,7 @@ struct LyricsView: View {
         case .loading:
             EmptyView()
         case .searching:
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.s) {
                 ProgressView().controlSize(.small)
                 Text("Searching \(app.lyricsProviderNames)…").foregroundStyle(.secondary)
             }
@@ -262,7 +262,7 @@ struct LyricsView: View {
                 // A row per line, so each has its romanization or translation under it.
                 ForEach(found.lyrics.lines) { line in
                     let side = VoiceSide(line)
-                    VStack(alignment: side.alignment, spacing: 2) {
+                    VStack(alignment: side.alignment, spacing: Theme.Spacing.xxs) {
                         Text(verbatim: line.text.isEmpty ? " " : line.text)
                         ForEach(extras(for: line), id: \.self) { Text(verbatim: $0).font(.callout).foregroundStyle(.secondary) }
                     }
@@ -274,14 +274,14 @@ struct LyricsView: View {
                 }
             } else {
                 Text(found.lyrics.lines.map(\.text).joined(separator: "\n"))
-                    .lineSpacing(4)
+                    .lineSpacing(Theme.Spacing.xs)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contextMenu { shareMenuItem(from: nil) }
                     .listRowSeparator(.hidden)
             }
         case .none(let searched):
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text(searched
                      ? "No lyrics in the file, beside it, or from \(app.lyricsProviderNames)."
                      : "No lyrics in the file or in a .lrc file beside it.")
@@ -297,14 +297,14 @@ struct LyricsView: View {
                         .help("Type or paste the lyrics, and time them to the song")
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Theme.Spacing.xs)
         case .failed(let message):
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Label("Couldn't get lyrics: \(message)", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.secondary)
                 Button("Try Again") { Task { await load(.refresh) } }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Theme.Spacing.xs)
         }
     }
 
@@ -418,14 +418,14 @@ private struct LyricLine: View {
         let elapsed = position?.line.map { line.id < $0 } == true
         let color = lineColor(current: current, elapsed: elapsed)
         let side = VoiceSide(line)
-        VStack(alignment: side.alignment, spacing: style == .full ? 4 : 2) {
+        VStack(alignment: side.alignment, spacing: style == .full ? Theme.Spacing.xs : Theme.Spacing.xxs) {
             text(current: current, color: color).font(lineFont(current: current))
             ForEach(extras, id: \.self) { extra in
                 Text(verbatim: extra).font(style == .full ? .title3.weight(.semibold) : .callout)
                     .foregroundStyle(style == .full ? color : (current ? Color.primary : Color.secondary))
             }
         }
-        .opacity(style == .pane && elapsed ? 0.55 : 1)
+        .opacity(style == .pane && elapsed && contrast != .increased ? 0.55 : 1)
         .multilineTextAlignment(side.textAlignment)
         .frame(maxWidth: .infinity, alignment: side.frameAlignment)
         .help(line.time.map { "Play from \(TimeFormat.minutes(Int($0.components.seconds)))" } ?? "")
@@ -436,7 +436,7 @@ private struct LyricLine: View {
         case .pane: .title3.weight(current ? .bold : .regular)
         // One weight for every line, the current one lit by colour alone: a weight animating
         // between lines was redrawn glyph by glyph on the CPU, a frame at a time.
-        case .full: .system(size: 30, weight: .bold)
+        case .full: Theme.Typography.fullLyrics
         }
     }
 
@@ -454,7 +454,7 @@ private struct LyricLine: View {
                 Text("♪").foregroundStyle(style == .pane && !current ? Color(nsColor: .tertiaryLabelColor) : color)
             } else if current, position != nil, !line.words.isEmpty {
                 // Sung words lit; the rest still to come.
-                let upcoming = style == .full ? Color.primary.opacity(0.7) : .secondary
+                let upcoming = lineColor(current: false, elapsed: false)
                 line.words.enumerated().reduce(Text(verbatim: "")) { text, item in
                     let sung = item.offset <= (position?.word ?? -1)
                     return Text("\(text)\(Text(verbatim: item.element.text).foregroundStyle(sung ? color : upcoming))")

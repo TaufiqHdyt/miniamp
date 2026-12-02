@@ -54,7 +54,7 @@ struct HomeView: View {
 
     private var topThisMonth: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text("Top This Month").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text("Top This Month").font(Theme.Typography.sectionTitle).accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, Theme.Spacing.page)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: Theme.Spacing.l)], spacing: 0) {
                 ForEach(shelves.topThisMonth) { info in
@@ -63,7 +63,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .padding(.horizontal, Theme.Spacing.page - Theme.Spacing.s)
+            .padding(.horizontal, Theme.Spacing.inset)
         }
     }
 }

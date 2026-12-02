@@ -151,7 +151,7 @@ struct NowPlayingView: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .foregroundStyle(QueueRow.dimmed)
+            .foregroundStyle(.secondary)
             .font(.callout)
             .padding(.horizontal, Self.rowPadding)
             .padding(.vertical, Theme.Spacing.xs)
@@ -245,38 +245,32 @@ struct NowPlayingView: View {
 
 /// A queue entry’s artwork, track details, and duration.
 private struct QueueRow: View {
-    static let dimmed = Color.primary.opacity(0.6)
-
     let entry: QueueEntry
     let artwork: ArtworkCache?
     @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.m) {
             ArtworkView(key: entry.artworkKey, artwork: artwork,
                         fileURL: entry.inLibrary ? nil : entry.url, size: .small, cornerRadius: Theme.Radius.small)
                 .frame(width: 40, height: 40)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(entry.title).lineLimit(1)
                 if let subtitle = entry.subtitle {
-                    Text(subtitle).font(.caption).foregroundStyle(Self.dimmed).lineLimit(1)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .help([entry.title, entry.subtitle].compactMap { $0 }.joined(separator: "\n"))
             Spacer(minLength: 4)
             if let ms = entry.durationMs, ms > 0 {
-                Text(TimeFormat.minutes(ms / 1000)).monospacedDigit().font(.caption).foregroundStyle(Self.dimmed)
+                Text(TimeFormat.minutes(ms / 1000)).monospacedDigit().font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, NowPlayingView.rowPadding)
-        .padding(.vertical, 5)
-        .background {
-            RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous)
-                .fill(.primary.opacity(hovering ? 0.08 : 0))
-        }
+        .padding(.vertical, Theme.Spacing.xs)
+        .interactiveSurface(hovered: hovering)
         .onHover { hovering = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+        .hoverAnimation(hovering)
         .accessibilityElement(children: .combine)
     }
 }

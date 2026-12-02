@@ -59,23 +59,23 @@ struct NowPlayingWidgetView: View {
         let s = entry.snapshot
         switch family {
         case .systemSmall:
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 cover.frame(width: 56, height: 56)
                 Spacer(minLength: 0)
                 titles(s)
                 progress(s)
             }
         default:
-            HStack(spacing: 14) {
+            HStack(spacing: Theme.Spacing.m) {
                 cover.frame(maxHeight: .infinity).aspectRatio(1, contentMode: .fit)
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     titles(s)
                     Spacer(minLength: 0)
                     progress(s)
-                    HStack(spacing: 22) {
+                    HStack(spacing: Theme.Spacing.page) {
                         Button(intent: PreviousTrackIntent()) { Image(systemName: "backward.fill") }
                         Button(intent: TogglePlaybackIntent()) {
-                            Image(systemName: s.isPlaying ? "pause.fill" : "play.fill").font(.title2)
+                            Image(systemName: s.isPlaying ? "pause.fill" : "play.fill").font(Theme.Typography.transportIcon)
                         }
                         Button(intent: NextTrackIntent()) { Image(systemName: "forward.fill") }
                     }
@@ -89,15 +89,15 @@ struct NowPlayingWidgetView: View {
     @ViewBuilder
     private var cover: some View {
         if let artwork = entry.artwork {
-            Image(nsImage: artwork).resizable().scaledToFill().clipShape(RoundedRectangle(cornerRadius: 8))
+            Image(nsImage: artwork).resizable().scaledToFill().clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
         } else {
-            RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+            RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(.quaternary)
                 .overlay { Image(systemName: "music.note").font(.title).foregroundStyle(.secondary) }
         }
     }
 
     private func titles(_ s: NowPlayingSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(s.title).font(.headline).lineLimit(1)
             if let artist = s.artist { Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }

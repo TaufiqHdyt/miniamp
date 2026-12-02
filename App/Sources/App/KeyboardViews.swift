@@ -12,9 +12,11 @@ struct CommandPalette: View {
         let actions = AppAction.allCases.filter {
             $0 != .commands && $0.isEnabled(in: app) && (filter.isEmpty || $0.rawValue.localizedStandardContains(filter))
         }
-        KeyboardPicker(title: "Find a Command", prompt: "Search commands", query: $query, rows: actions) { action in
+        KeyboardPicker(prompt: "Search commands", query: $query, rows: actions) { action in
             app.commandAfterSheet = action
             dismiss()
+        } header: {
+            Text("Find a Command").font(.headline)
         } label: { action in
             LabeledContent(action.rawValue, value: action.keys(classic: app.winampShortcuts))
         }
@@ -26,7 +28,7 @@ struct JumpView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var scope = Scope.queue
-    @State private var libraryResults: [TrackInfo] = []
+    @State private var libraryMatches: (query: String, tracks: [TrackInfo])?
     @State private var queueMetadata: [URL: QueueEntry] = [:]
 
     private enum Scope: String, CaseIterable {
@@ -48,51 +50,55 @@ struct JumpView: View {
     var body: some View {
         let queue = app.player.queue
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let libraryQuery = scope == .library ? needle : ""
+        let libraryResults = libraryMatches?.query == libraryQuery ? libraryMatches?.tracks ?? [] : []
+        let isSearching = !libraryQuery.isEmpty && libraryMatches?.query != libraryQuery
         let results = scope == .queue ? queueResults(queue, matching: needle) : libraryResults.map {
             Result(id: .library($0.id), entry: QueueEntry($0, url: $0.track.url), track: $0)
         }
-        return VStack(spacing: 0) {
-            if app.library != nil {
-                Picker("Search in", selection: $scope) {
-                    ForEach(Scope.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                .padding([.horizontal, .top])
+        return KeyboardPicker(prompt: "Search by title, artist, or album", query: $query, rows: results,
+                              actionTitle: "Play", emptyMessage: emptyMessage(queueIsEmpty: queue.isEmpty, needle: needle),
+                              isSearching: isSearching) { result in
+            switch result.id {
+            case .queue(let item):
+                let player = app.player
+                guard player.queue.order.contains(item), player.queue.items[item] == result.entry.url else { return }
+                app.perform { try await player.jump(toItem: item) }
+            case .library(let id):
+                guard let track = result.track else { return }
+                app.play([track], from: id)
             }
-            KeyboardPicker(title: "Jump to Song", prompt: "Search by title, artist, or album",
-                           query: $query, rows: results) { result in
-                switch result.id {
-                case .queue(let item):
-                    let player = app.player
-                    guard player.queue.order.contains(item), player.queue.items[item] == result.entry.url else { return }
-                    app.perform { try await player.jump(toItem: item) }
-                case .library(let id):
-                    guard let track = result.track else { return }
-                    app.play([track], from: id)
-                }
-                dismiss()
-            } label: { result in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(result.entry.title).lineLimit(1)
-                    if let subtitle = result.entry.subtitle {
-                        Text(subtitle).lineLimit(1).font(.caption).foregroundStyle(.secondary)
+            dismiss()
+        } header: {
+            HStack(spacing: Theme.Spacing.m) {
+                Text("Jump to Song").font(.headline)
+                Spacer()
+                if app.library != nil {
+                    Picker("Search in", selection: $scope) {
+                        ForEach(Scope.allCases, id: \.self) { Text($0.rawValue) }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 168)
                 }
             }
-            .id(scope)
+        } label: { result in
+            resultRow(result, current: queue.currentIndex)
         }
+        .id(scope)
         .onAppear {
             if queue.isEmpty, app.library != nil { scope = .library }
         }
-        .onChange(of: needle) { libraryResults = [] }
-        .task(id: needle) {
-            guard !needle.isEmpty, let library = app.library else { return }
+        .task(id: libraryQuery) {
+            guard !libraryQuery.isEmpty, let library = app.library else { return }
             do {
                 try await Task.sleep(for: .milliseconds(120))
-                let matches = try await library.search(needle)
-                if !Task.isCancelled { libraryResults = matches }
+                let matches = try await library.search(libraryQuery)
+                if !Task.isCancelled { libraryMatches = (libraryQuery, matches) }
             } catch is CancellationError {
             } catch {
+                guard !Task.isCancelled else { return }
+                libraryMatches = (libraryQuery, [])
                 app.error = error.localizedDescription
             }
         }
@@ -111,6 +117,39 @@ struct JumpView: View {
         }
     }
 
+    private func emptyMessage(queueIsEmpty: Bool, needle: String) -> String {
+        if scope == .queue && queueIsEmpty { return "The queue is empty." }
+        if scope == .library && needle.isEmpty { return "Type to search your library." }
+        return "No matching songs."
+    }
+
+    private func resultRow(_ result: Result, current: Int?) -> some View {
+        HStack(spacing: Theme.Spacing.s) {
+            ArtworkView(key: result.entry.artworkKey, artwork: app.library?.artwork, size: .small)
+                .frame(width: Theme.Control.compact, height: Theme.Control.compact)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                Text(result.entry.title).font(Theme.Typography.itemTitle).lineLimit(1)
+                if let subtitle = result.entry.subtitle {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            if let current, result.id == .queue(current) {
+                Image(systemName: "speaker.wave.2.fill")
+                    .accessibilityLabel("Current song")
+                    .help("Current song")
+            }
+            if let ms = result.entry.durationMs, ms > 0 {
+                Text(TimeFormat.minutes(ms / 1000))
+                    .font(Theme.Typography.timecode)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+        }
+        .padding(.vertical, Theme.Spacing.xxs)
+    }
+
     private func queueResults(_ queue: PlayQueue<URL>, matching needle: String) -> [Result] {
         var results: [Result] = []
         for item in queue.order {
@@ -126,19 +165,22 @@ struct JumpView: View {
     }
 }
 
-private struct KeyboardPicker<Row: Identifiable, RowLabel: View>: View {
-    let title: String
+private struct KeyboardPicker<Row: Identifiable, Header: View, RowLabel: View>: View {
     let prompt: String
     @Binding var query: String
     let rows: [Row]
+    var actionTitle = "Choose"
+    var emptyMessage = "No results"
+    var isSearching = false
     let choose: (Row) -> Void
+    @ViewBuilder let header: () -> Header
     @ViewBuilder let label: (Row) -> RowLabel
     @State private var selection: Row.ID?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline)
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            header()
             PickerSearchField(prompt: prompt, query: $query, move: move, submit: commit, cancel: { dismiss() })
                 .frame(height: 24)
             ScrollViewReader { proxy in
@@ -147,7 +189,10 @@ private struct KeyboardPicker<Row: Identifiable, RowLabel: View>: View {
                         .tag(row.id)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { choose(row) }
+                        .accessibilityAction(named: Text(actionTitle)) { choose(row) }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .onKeyPress(.return) {
                     commit()
                     return .handled
@@ -156,17 +201,33 @@ private struct KeyboardPicker<Row: Identifiable, RowLabel: View>: View {
                     if let selection { proxy.scrollTo(selection) }
                 }
                 .overlay {
-                    if rows.isEmpty { Text("No results").foregroundStyle(.secondary).allowsHitTesting(false) }
+                    if rows.isEmpty {
+                        if isSearching {
+                            ProgressView("Searching library…").controlSize(.small)
+                        } else {
+                            Text(emptyMessage).foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
-            HStack {
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+            .fieldSurface(Theme.Palette.editor)
+            HStack(spacing: Theme.Spacing.s) {
+                if !rows.isEmpty {
+                    Text("↑↓ Move")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Choose", action: commit).disabled(rows.isEmpty)
+                Button(actionTitle, action: commit)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(rows.isEmpty)
             }
         }
-        .padding()
-        .frame(width: 540, height: 420)
+        .padding(Theme.Spacing.inset)
+        .frame(width: 560, height: 440)
         .onChange(of: rows.map(\.id), initial: true) {
             if !rows.contains(where: { $0.id == selection }) { selection = rows.first?.id }
         }
@@ -244,7 +305,7 @@ struct JumpTimeView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text("Jump to Time").font(.headline)
             TextField("Seconds or minutes:seconds", text: $time)
                 .focused($focused)

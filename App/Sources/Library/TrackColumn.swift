@@ -94,10 +94,10 @@ enum TrackColumn: String, CaseIterable {
 
     @MainActor var font: NSFont {
         switch self {
-        case .title: .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-        case .number, .year, .time: .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        case .quality: .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        default: .systemFont(ofSize: NSFont.systemFontSize)
+        case .title: Theme.Typography.trackTitle
+        case .number, .year, .time: Theme.Typography.trackNumber
+        case .quality: Theme.Typography.trackFormat
+        default: Theme.Typography.track
         }
     }
 

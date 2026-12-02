@@ -14,7 +14,7 @@ struct ArtistPageView: View {
     var body: some View {
         ScrollView {
             if let page {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xl - 4) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     header(page)
                     if !page.topSongs.isEmpty { topSongs(page) }
                     if !page.albums.isEmpty {
@@ -72,7 +72,7 @@ struct ArtistPageView: View {
                             offersArtist: false) { app.play(page.topSongs, from: info.id) }
                 }
             }
-            .padding(.horizontal, Theme.Spacing.page - Theme.Spacing.s)
+            .padding(.horizontal, Theme.Spacing.inset)
         }
     }
 

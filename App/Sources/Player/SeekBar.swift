@@ -21,7 +21,7 @@ struct SeekBar: View {
         let loading = player.state == .preparing ? loadingDurationMs.map { Double($0) / 1000 } : nil
         let played = active ? fraction * total : loading.map { _ in 0 }
         let length = active ? total : loading ?? 0
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.s) {
             TimeLabel(text: played.map { TimeFormat.minutes(Int($0.rounded(.down))) }, alignment: .trailing)
             GeometryReader { geometry in
                 let width = geometry.size.width

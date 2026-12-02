@@ -137,7 +137,7 @@ private struct LibrarySettings: View {
                     }
                 }
                 if let message = library.lastError {
-                    Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.Palette.warning)
                 }
             } else {
                 Text("The library database couldn't be opened.").foregroundStyle(.secondary)
