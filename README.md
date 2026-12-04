@@ -1,18 +1,34 @@
-# miniamp
+# MiniAmp
 
-A native macOS music player for a local library. See [ROADMAP.md](ROADMAP.md).
+[![macOS CI](https://github.com/TaufiqHdyt/miniamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TaufiqHdyt/miniamp/actions/workflows/ci.yml)
+
+MiniAmp is a native macOS music player for music stored on your Mac or an external drive.
+
+- Browse your library by song, album, or artist, manage playlists, and find duplicate tracks by metadata or sound.
+- Play music with gapless transitions where formats match, or use DSP mode for EQ and crossfade. MiniAmp also supports bit-perfect playback on compatible setups.
+- Read synced lyrics, track your listening history, and back up your library.
+
+## Build and run from source
+
+MiniAmp targets macOS 15 or later. The setup below uses an Apple silicon Mac with Xcode 27 or later (Swift 6.4 or later) and [Homebrew](https://brew.sh).
+
+```sh
+git clone https://github.com/TaufiqHdyt/miniamp.git
+cd miniamp
+make bootstrap
+make build
+open build/Build/Products/Debug/miniamp.app
+```
+
+In MiniAmp, choose **File › Add Music Folder…** to import your library, or **File › Open Files…** to play individual files.
+
+See the [roadmap](ROADMAP.md) for planned work and the [contribution guide](CONTRIBUTING.md) for development and bug reports.
 
 ## Development setup
 
-Requirements: Apple silicon Mac, [Xcode 27 or later](https://apps.apple.com/app/xcode/id497799835) with Swift 6.4 or later, and [Homebrew](https://brew.sh).
+If your active developer directory points to the Command Line Tools, select [Xcode](https://apps.apple.com/app/xcode/id497799835) with `sudo xcode-select -s /Applications/Xcode.app` before building.
 
-```sh
-sudo xcode-select -s /Applications/Xcode.app   # once, after installing Xcode
-make bootstrap   # installs xcodegen and lame (for test fixtures); generates MiniAmp.xcodeproj
-make open        # opens the project in Xcode
-```
-
-Other targets:
+`make bootstrap` installs XcodeGen and LAME (for test fixtures) and generates the Xcode project. Run `make open` to regenerate and open the project in Xcode.
 
 | Command        | What it does                                         |
 |----------------|------------------------------------------------------|
@@ -80,3 +96,7 @@ scripts/                  Fixtures, the test library, benchmarks, and `make run`
 - Crossfade works in DSP mode, between songs with the same sample rate and channel count; other pairs join as they would without it. It doesn't stretch tempos, so beats a few BPM apart drift a little over a long fade. A change to it applies from the next song scheduled, and a song you seek within its last seven seconds plays to its end without one.
 - DSD as DoP is a setting, off by default, because a DAC can't be asked whether it takes DoP: one that doesn't plays it as noise. DoP is only used in bit-perfect mode on a device that runs at the DoP rate (176.4 kHz for DSD64) with 24-bit samples, and miniamp's volume doesn't apply. Everywhere else DSD is converted to 88.2 kHz PCM at DSD's own scale, so it plays about 6 dB quieter than a PCM master of the same recording. DST-compressed DFF files aren't supported.
 - There are two volumes. The slider in the player bar is miniamp's own, as in Apple Music: below 100% it scales the samples, so playback isn't bit-perfect (the quality icon says so). The device's volume, under the output menu, changes the hardware level and keeps the samples intact.
+
+## License
+
+MiniAmp’s own code is available under the [MIT License](LICENSE). Dependencies retain their own licenses. See the [third-party notices](THIRD_PARTY_NOTICES.md).
