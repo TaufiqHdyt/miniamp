@@ -23,6 +23,7 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Test MiniAmpKit
-        run: make test
+        # Timing-sensitive audio tests share the runner's audio resources.
+        run: swift test --package-path Packages/MiniAmpKit --no-parallel
       - name: Build the app and widget
         run: make build
