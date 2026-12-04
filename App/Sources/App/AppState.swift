@@ -33,6 +33,7 @@ final class AppState {
     var keyboardSheet: KeyboardSheet?
     var commandAfterSheet: AppAction?
     var equalizerRequests = 0
+    var settingsRequests = 0
     var contentFocusRequests = 0
     @ObservationIgnored private var handledContentFocusRequests = 0
 
@@ -41,9 +42,11 @@ final class AppState {
         handledContentFocusRequests = contentFocusRequests
         return true
     }
-    var winampShortcuts = UserDefaults.standard.object(forKey: "winampShortcuts") == nil
-        || UserDefaults.standard.bool(forKey: "winampShortcuts") {
-        didSet { UserDefaults.standard.set(winampShortcuts, forKey: "winampShortcuts") }
+    var shortcutPreset = ShortcutPreset.saved() {
+        didSet { UserDefaults.standard.set(shortcutPreset.rawValue, forKey: ShortcutPreset.preferenceKey) }
+    }
+    var customShortcuts = CustomShortcut.saved() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(customShortcuts), forKey: CustomShortcut.preferenceKey) }
     }
 
     /// The selected Now Playing mode. Each launch starts in the library.

@@ -180,7 +180,7 @@ private struct TransportButtons: View {
             }
             .focusable(false)
             .accessibilityLabel("Previous Track")
-            .help("Previous (\(AppAction.previous.keys(classic: app.winampShortcuts)))")
+            .help("Previous (\(AppAction.previous.keys(in: app)))")
             .disabled(player.queue.isEmpty)
             Button { app.run(.playPause) } label: {
                 // Pause while the next song loads too: it's about to play.
@@ -197,7 +197,7 @@ private struct TransportButtons: View {
             }
             .focusable(false)
             .accessibilityLabel(player.state == .playing || player.state == .preparing ? "Pause" : "Play")
-            .help(player.state == .playing ? "Pause (Space)" : "Play (Space)")
+            .help("\(player.state == .playing ? "Pause" : "Play") (\(AppAction.playPause.keys(in: app)))")
             .disabled(player.queue.isEmpty)
             Button {
                 if !reduceMotion { nextClicks += 1 }
@@ -208,7 +208,7 @@ private struct TransportButtons: View {
             }
             .focusable(false)
             .accessibilityLabel("Next Track")
-            .help("Next (\(AppAction.next.keys(classic: app.winampShortcuts)))")
+            .help("Next (\(AppAction.next.keys(in: app)))")
             .disabled(player.queue.isEmpty)
             RepeatButton(player: player)
         }

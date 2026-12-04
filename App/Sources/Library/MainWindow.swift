@@ -11,6 +11,7 @@ struct MainWindow: View {
     @FocusState private var searchFocused: Bool
     @State private var handledSearchRequest = 0
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,6 +30,7 @@ struct MainWindow: View {
         .frame(minWidth: 860, minHeight: 520)
         .background(WindowKeyboard(app: app).allowsHitTesting(false))
         .onChange(of: app.equalizerRequests) { app.showEqualizer(openWindow) }
+        .onChange(of: app.settingsRequests) { openSettings() }
         .sheet(item: $app.keyboardSheet, onDismiss: {
             guard let action = app.commandAfterSheet else { return }
             app.commandAfterSheet = nil

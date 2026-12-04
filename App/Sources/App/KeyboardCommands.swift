@@ -3,6 +3,30 @@ import MiniAmpKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum ShortcutPreset: String, CaseIterable {
+    case miniamp, winamp, youtubeMusic, custom
+
+    static let preferenceKey = "shortcutPreset"
+    static let legacyPreferenceKey = "winampShortcuts"
+
+    static func saved(in defaults: UserDefaults = .standard) -> Self {
+        if let value = defaults.string(forKey: preferenceKey).flatMap(Self.init(rawValue:)) { return value }
+        if defaults.object(forKey: legacyPreferenceKey) == nil || defaults.bool(forKey: legacyPreferenceKey) {
+            return .winamp
+        }
+        return .miniamp
+    }
+
+    var label: String {
+        switch self {
+        case .miniamp: "MiniAmp"
+        case .winamp: "Winamp"
+        case .youtubeMusic: "YouTube Music"
+        case .custom: "Custom"
+        }
+    }
+}
+
 enum KeyboardSheet: String, Identifiable {
     case jump, time, commands, shortcuts, output
     var id: Self { self }
@@ -18,6 +42,10 @@ enum AppAction: String, CaseIterable, Identifiable {
     case shuffle = "Toggle Shuffle"
     case repeatMode = "Cycle Repeat"
     case stopAfterTrack = "Stop After This Track"
+    case seekBack = "Skip Back 10 Seconds"
+    case seekForward = "Skip Forward 10 Seconds"
+    case seekBackOneSecond = "Skip Back 1 Second"
+    case seekForwardOneSecond = "Skip Forward 1 Second"
     case jump = "Jump to Song…"
     case jumpTime = "Jump to Time…"
     case find = "Find in Library"
@@ -25,7 +53,13 @@ enum AppAction: String, CaseIterable, Identifiable {
     case openFolder = "Play Folder…"
     case addFolder = "Add Music Folder…"
     case songs = "Songs"
+    case home = "Home"
+    case albums = "Albums"
     case queue = "Queue"
+    case toggleQueue = "Toggle Queue or Expanded Player"
+    case backToLibrary = "Back to Library"
+    case fullScreen = "Toggle Full Screen"
+    case settings = "Settings…"
     case nowPlaying = "Now Playing"
     case lyrics = "Lyrics"
     case visualizer = "Visualizer"
@@ -66,6 +100,8 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .shuffle: .init("s", modifiers: [.command, .option])
         case .repeatMode: .init("r", modifiers: [.command, .option])
         case .stopAfterTrack: .init("v", modifiers: .control)
+        case .seekBack: .init(.leftArrow, modifiers: [.command, .option])
+        case .seekForward: .init(.rightArrow, modifiers: [.command, .option])
         case .jump: .init("j", modifiers: [.command, .shift])
         case .jumpTime: .init("j")
         case .find: .init("f")
@@ -88,36 +124,88 @@ enum AppAction: String, CaseIterable, Identifiable {
         }
     }
 
+    var youtubeKeys: [KeyboardShortcut] {
+        func key(_ value: KeyEquivalent, _ modifiers: EventModifiers = []) -> KeyboardShortcut {
+            KeyboardShortcut(value, modifiers: modifiers)
+        }
+        switch self {
+        case .playPause: return [key(";")]
+        case .next: return [key("j"), key("n", .shift)]
+        case .previous: return [key("k"), key("p", .shift)]
+        case .seekForward: return [key("l"), key(.rightArrow, .shift)]
+        case .seekBack: return [key("h"), key(.leftArrow, .shift)]
+        case .seekForwardOneSecond: return [key("l", .shift), key(.rightArrow, [.control, .shift])]
+        case .seekBackOneSecond: return [key("h", .shift), key(.leftArrow, [.control, .shift])]
+        case .shuffle: return [key("s")]
+        case .repeatMode: return [key("r")]
+        case .volumeUp: return [key("=")]
+        case .volumeDown: return [key("-")]
+        case .mute: return [key("m")]
+        case .toggleQueue: return [key("q")]
+        case .backToLibrary: return [key(.escape)]
+        case .fullScreen: return [key("f")]
+        case .find: return [key("/")]
+        default: return []
+        }
+    }
+
+    var youtubeNavigationKey: String? {
+        switch self {
+        case .home: "h"
+        case .albums: "e"
+        case .songs: "l"
+        case .settings: ","
+        default: nil
+        }
+    }
+
     var windowKey: Bool {
         switch self {
-        case .previous, .next, .volumeUp, .volumeDown, .mute, .stopAfterTrack: true
+        case .previous, .next, .volumeUp, .volumeDown, .mute, .stopAfterTrack, .seekBack, .seekForward: true
         default: false
         }
     }
 
-    func keys(classic: Bool) -> String {
+    @MainActor
+    func keys(in app: AppState) -> String {
+        let preset = app.shortcutPreset
         var keys: [String] = []
-        if classic, let classicKey {
+        if preset == .winamp, let classicKey {
             keys.append(self == .openFolder ? "⇧L" : classicKey.uppercased())
         }
-        if let shortcut {
-            let modifiers = shortcut.modifiers
-            let prefix = (modifiers.contains(.control) ? "⌃" : "")
-                + (modifiers.contains(.option) ? "⌥" : "")
-                + (modifiers.contains(.shift) ? "⇧" : "")
-                + (modifiers.contains(.command) ? "⌘" : "")
-            let key: String = switch shortcut.key {
-            case .upArrow: "↑"
-            case .downArrow: "↓"
-            case .leftArrow: "←"
-            case .rightArrow: "→"
-            default: String(shortcut.key.character).uppercased()
-            }
-            keys.append(prefix + key)
-        }
         if self == .playPause { keys.append("Space") }
+        if preset == .youtubeMusic {
+            keys += youtubeKeys.map(Self.keyLabel)
+            if let youtubeNavigationKey { keys.append("G then \(youtubeNavigationKey.uppercased())") }
+        }
+        if preset == .custom, let binding = app.customShortcuts[rawValue] { keys.append(binding.label) }
+        if let shortcut { keys.append(Self.keyLabel(shortcut)) }
         if self == .shortcuts { keys.insert("?", at: 0) }
         return keys.joined(separator: " / ")
+    }
+
+    static func keyLabel(_ shortcut: KeyboardShortcut) -> String {
+        let modifiers = shortcut.modifiers
+        let prefix = (modifiers.contains(.control) ? "⌃" : "")
+            + (modifiers.contains(.option) ? "⌥" : "")
+            + (modifiers.contains(.shift) ? "⇧" : "")
+            + (modifiers.contains(.command) ? "⌘" : "")
+        let key: String = switch shortcut.key {
+        case .upArrow: "↑"
+        case .downArrow: "↓"
+        case .leftArrow: "←"
+        case .rightArrow: "→"
+        case .escape: "Esc"
+        default: String(shortcut.key.character).uppercased()
+        }
+        return prefix + key
+    }
+
+    var repeatsWithKey: Bool {
+        switch self {
+        case .volumeUp, .volumeDown, .seekBack, .seekForward, .seekBackOneSecond, .seekForwardOneSecond: true
+        default: false
+        }
     }
 
     @MainActor
@@ -125,14 +213,16 @@ enum AppAction: String, CaseIterable, Identifiable {
         let player = app.player
         return switch self {
         case .play, .playPause, .previous, .next: !player.queue.isEmpty
-        case .pause, .jumpTime: player.state == .playing || player.state == .paused
+        case .pause, .jumpTime, .seekBack, .seekForward, .seekBackOneSecond, .seekForwardOneSecond:
+            player.state == .playing || player.state == .paused
         case .stop: player.state != .stopped
         case .stopAfterTrack: player.state == .playing || player.state == .paused || app.sleepTimer.mode == .endOfTrack
         case .lyrics, .visualizer, .nowPlaying: app.currentURL != nil
         case .volumeUp: !player.isSendingDoP && player.appVolume < 1
         case .volumeDown: !player.isSendingDoP && player.appVolume > 0
         case .mute: !player.isSendingDoP
-        case .find, .addFolder, .newPlaylist, .stats, .duplicates: app.library != nil
+        case .find, .addFolder, .newPlaylist, .home, .albums, .stats, .duplicates: app.library != nil
+        case .backToLibrary: app.fullView != nil
         case .jump: app.library != nil || !player.queue.isEmpty
         default: true
         }
@@ -156,6 +246,10 @@ extension AppState {
         case .stopAfterTrack:
             if sleepTimer.mode == .endOfTrack { sleepTimer.cancel() }
             else { sleepTimer.stopAtEndOfTrack() }
+        case .seekBack: skip(by: -Self.skipStep)
+        case .seekForward: skip(by: Self.skipStep)
+        case .seekBackOneSecond: skip(by: -1)
+        case .seekForwardOneSecond: skip(by: 1)
         case .jump: keyboardSheet = .jump
         case .jumpTime: keyboardSheet = .time
         case .find:
@@ -165,7 +259,13 @@ extension AppState {
         case .openFolder: playFolder()
         case .addFolder: addingFolder = true
         case .songs: sidebarRequest = .songs
+        case .home: sidebarRequest = .home
+        case .albums: sidebarRequest = .albums
         case .queue: showFullView(.upNext)
+        case .toggleQueue: showFullView(fullView == nil ? .upNext : nil)
+        case .backToLibrary: showFullView(nil)
+        case .fullScreen: NSApp.keyWindow?.toggleFullScreen(nil)
+        case .settings: settingsRequests += 1
         case .nowPlaying: toggleNowPlaying()
         case .lyrics: toggleFullLyrics()
         case .visualizer: toggleVisualizer()
@@ -227,7 +327,7 @@ extension AppState {
     }
 }
 
-/// Bare Winamp keys are local to the main player window. Editors and panels keep their own keys.
+/// Preset keys are local to the main player window. Editors and panels keep their own keys.
 struct WindowKeyboard: NSViewRepresentable {
     let app: AppState
 
@@ -237,7 +337,10 @@ struct WindowKeyboard: NSViewRepresentable {
         let view = NSView()
         let coordinator = context.coordinator
         coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak coordinator] event in
-            guard let window = view?.window, event.window === window, window.attachedSheet == nil else { return event }
+            guard let window = view?.window, event.window === window, window.attachedSheet == nil else {
+                coordinator?.navigationStartedAt = nil
+                return event
+            }
             return coordinator?.handle(event, editingText: window.firstResponder is NSText) == true ? nil : event
         }
         return view
@@ -255,10 +358,13 @@ struct WindowKeyboard: NSViewRepresentable {
     final class Coordinator {
         weak var app: AppState?
         var monitor: Any?
+        var navigationStartedAt: TimeInterval?
 
         func handle(_ event: NSEvent, editingText: Bool) -> Bool {
+            let navigationStart = navigationStartedAt
+            navigationStartedAt = nil
             guard let app, let key = event.charactersIgnoringModifiers else { return false }
-            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            let modifiers = event.modifierFlags.intersection(CustomShortcut.modifierMask)
             if (key == "\t" || key == "\u{19}"), modifiers.subtracting([.control, .shift]).isEmpty {
                 return true
             }
@@ -277,17 +383,16 @@ struct WindowKeyboard: NSViewRepresentable {
                 case ("\u{F701}", [.command, .option]): action = .mute
                 case ("v", .control): action = .stopAfterTrack
                 case ("i", [.command, .option]): action = .queue
-                case ("\u{F702}", [.command, .option]), ("\u{F703}", [.command, .option]):
-                    app.skip(by: key == "\u{F702}" ? -AppState.skipStep : AppState.skipStep)
-                    return true
+                case ("\u{F702}", [.command, .option]): action = .seekBack
+                case ("\u{F703}", [.command, .option]): action = .seekForward
                 default: action = nil
                 }
                 if let action {
-                    if !event.isARepeat || action == .volumeUp || action == .volumeDown { app.run(action) }
+                    if !event.isARepeat || action.repeatsWithKey { app.run(action) }
                     return true
                 }
             }
-            if app.winampShortcuts, modifiers.isEmpty, event.modifierFlags.contains(.numericPad) {
+            if app.shortcutPreset == .winamp, modifiers.isEmpty, event.modifierFlags.contains(.numericPad) {
                 let action: AppAction?
                 switch key {
                 case "0": action = .open
@@ -303,15 +408,48 @@ struct WindowKeyboard: NSViewRepresentable {
                 default: action = nil
                 }
                 if let action {
-                    if !event.isARepeat || action == .volumeUp || action == .volumeDown { app.run(action) }
+                    if !event.isARepeat || action.repeatsWithKey { app.run(action) }
                     return true
                 }
+            }
+            if app.shortcutPreset == .youtubeMusic, modifiers.isDisjoint(with: [.command, .option]) {
+                if modifiers.isEmpty, !event.isARepeat {
+                    if let navigationStart, event.timestamp - navigationStart < 1,
+                       let action = AppAction.allCases.first(where: { $0.youtubeNavigationKey == key }) {
+                        app.run(action)
+                        return true
+                    }
+                    if key == "g" {
+                        navigationStartedAt = event.timestamp
+                        return true
+                    }
+                }
+                let character = key.lowercased()
+                var shortcutModifiers: EventModifiers = []
+                if modifiers.contains(.control) { shortcutModifiers.insert(.control) }
+                if modifiers.contains(.shift) { shortcutModifiers.insert(.shift) }
+                let action = AppAction.allCases.first { action in
+                    action.youtubeKeys.contains {
+                        String($0.key.character) == character && $0.modifiers == shortcutModifiers
+                    }
+                }
+                if let action, action != .backToLibrary || app.fullView != nil {
+                    if !event.isARepeat || action.repeatsWithKey { app.run(action) }
+                    return true
+                }
+            }
+            if app.shortcutPreset == .custom, event.characters != "?",
+               let binding = CustomShortcut(key: key, modifiers: modifiers),
+               let action = AppAction.allCases.first(where: { app.customShortcuts[$0.rawValue] == binding }),
+               action != .backToLibrary || app.fullView != nil {
+                if !event.isARepeat || action.repeatsWithKey { app.run(action) }
+                return true
             }
             guard modifiers.isEmpty || modifiers == .shift else { return false }
             let action: AppAction?
             if event.characters == "?" {
                 action = .shortcuts
-            } else if app.winampShortcuts {
+            } else if app.shortcutPreset == .winamp {
                 let character = modifiers == .shift ? key.uppercased() : key.lowercased()
                 action = AppAction.allCases.first { $0.classicKey == character }
                 if modifiers == .shift && action != .openFolder { return false }

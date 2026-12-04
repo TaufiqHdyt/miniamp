@@ -55,7 +55,6 @@ struct AppCommands: Commands {
         }
         CommandMenu("Controls") {
             let player = app.player
-            let seekable = player.state == .playing || player.state == .paused
             command(.playPause, title: player.state == .playing ? "Pause" : "Play")
             command(.play)
             command(.pause)
@@ -67,10 +66,8 @@ struct AppCommands: Commands {
             command(.previous)
             command(.jump)
             command(.jumpTime)
-            Button("Skip Forward \(Int(AppState.skipStep)) Seconds") { app.skip(by: AppState.skipStep) }
-                .disabled(!seekable)
-            Button("Skip Back \(Int(AppState.skipStep)) Seconds") { app.skip(by: -AppState.skipStep) }
-                .disabled(!seekable)
+            command(.seekForward)
+            command(.seekBack)
             Divider()
             Toggle("Shuffle", isOn: Binding(get: { player.isShuffled }, set: { player.setShuffle($0) }))
                 .keyboardShortcut(AppAction.shuffle.shortcut)

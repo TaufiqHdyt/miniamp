@@ -124,6 +124,9 @@ enum Preferences {
     /// Applies settings from a backup.
     static func importSettings(_ settings: [String: Any]) {
         let defaults = UserDefaults.standard
+        if settings[ShortcutPreset.preferenceKey] == nil, settings[ShortcutPreset.legacyPreferenceKey] is Bool {
+            defaults.removeObject(forKey: ShortcutPreset.preferenceKey)
+        }
         for (key, value) in settings where !excludedPrefixes.contains(where: { key.hasPrefix($0) }) && !testHooks.contains(key) {
             defaults.set(value, forKey: key)
         }
