@@ -49,6 +49,35 @@ extension ToolbarContent {
     }
 }
 
+/// Keeps the name, count, and filters in view while the collection scrolls.
+struct CollectionHeader<Controls: View>: View {
+    let title: String
+    let count: String
+    @ViewBuilder var controls: Controls
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: Theme.Spacing.l) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text(title)
+                        .font(Theme.Typography.pageTitle)
+                        .tracking(Theme.Typography.pageTitleTracking)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(count)
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                controls
+            }
+            .padding(.horizontal, Theme.Spacing.page)
+            .padding(.top, Theme.Spacing.inset)
+            .padding(.bottom, Theme.Spacing.l)
+            Divider().padding(.horizontal, Theme.Spacing.page)
+        }
+    }
+}
+
 /// A cover with a title and a line under it (an album and its artist). Hovering dims the cover a little and shows a
 /// play button on it, as in Apple Music; clicking elsewhere opens it.
 struct ArtworkTile: View {
@@ -58,13 +87,20 @@ struct ArtworkTile: View {
     let artwork: ArtworkCache?
     let play: () -> Void
     @State private var hovering = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            ArtworkView(key: artworkKey, artwork: artwork, cornerRadius: Theme.Radius.medium)
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            ArtworkView(key: artworkKey, artwork: artwork, cornerRadius: Theme.Radius.large)
                 .overlay {
-                    RoundedRectangle(cornerRadius: Theme.Radius.medium)
+                    RoundedRectangle(cornerRadius: Theme.Radius.large)
                         .fill(hovering ? Theme.Palette.artworkHover : .clear)
+                        .allowsHitTesting(false)
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.Radius.large)
+                        .strokeBorder(Theme.Palette.border(contrast), lineWidth: 1)
+                        .allowsHitTesting(false)
                 }
                 .overlay(alignment: .bottomLeading) {
                     if hovering {

@@ -4,6 +4,8 @@
 
 MiniAmp is a native macOS music player for music stored on your Mac or an external drive.
 
+![MiniAmp in dark mode, browsing a sample album library with playback controls below](docs/screenshots/miniamp-albums.png)
+
 - Browse your library by song, album, or artist, manage playlists, and find duplicate tracks by metadata or sound.
 - Play music with gapless transitions where formats match, or use DSP mode for EQ and crossfade. MiniAmp also supports bit-perfect playback on compatible setups.
 - Read synced lyrics, track your listening history, and back up your library.

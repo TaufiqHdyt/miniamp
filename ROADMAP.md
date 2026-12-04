@@ -127,7 +127,7 @@ Gaps found by comparing with other local-library players.
 
 ### M10: Interface redesign
 
-Modern macOS, Apple Music's layout taken further, in phases. The plan, the baseline screenshots, and what they show are in [DESIGN.md](DESIGN.md).
+Modern macOS, Apple Music's layout taken further, in phases. The redesign plan and baseline observations are in [DESIGN.md](DESIGN.md).
 
 - [x] Phase 0: design tokens and components, a glass modifier with a macOS 15 fallback, a wash for low-saturation covers, and the baseline's bugs (stats rounding, empty Time of day chart, "miniamp" title in the full views, Songs columns) (#56)
 - [x] Phase 1: player bar (fewer buttons, a quality badge in words, times on the seek bar) (#57)

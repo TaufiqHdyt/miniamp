@@ -10,17 +10,9 @@ The plan for redesigning miniamp's interface: modern macOS, Apple Music's layout
 - **Track lists stay `NSTableView`.** Restyled, not rewritten.
 - **Local only.** Nothing in the redesign needs the network (no artist photos from a service).
 
-## Where it starts
+## Design baseline
 
-Screenshots from 18 November 2026 are in [docs/design/baseline-2026-11-18](docs/design/baseline-2026-11-18).
-
-| | |
-|---|---|
-| ![Songs](docs/design/baseline-2026-11-18/1-songs-sidebar-hidden.png) | ![Artists](docs/design/baseline-2026-11-18/2-artists.png) |
-| ![Albums](docs/design/baseline-2026-11-18/3-albums.png) | ![Listening Stats](docs/design/baseline-2026-11-18/4-listening-stats.png) |
-| ![Visualizer](docs/design/baseline-2026-11-18/5-visualizer.png) | ![Full lyrics](docs/design/baseline-2026-11-18/6-full-lyrics.png) |
-
-What they show:
+The [README](README.md) shows the current app. The observations below describe the interface reviewed on 18 November 2026. See the [baseline benchmark results](docs/design/baseline-2026-11-18/bench.txt) for performance measurements.
 
 - **The inspector costs a quarter of the window to say "Nothing Playing".** On Artists there are two empty states side by side.
 - **Songs shows only the Title column**, with the rest of the row empty.

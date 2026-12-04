@@ -162,7 +162,7 @@ private struct TransportButtons: View {
 
     var body: some View {
         let player = app.player
-        HStack(spacing: Theme.Spacing.inset) {
+        HStack(spacing: Theme.Spacing.m) {
             Toggle(isOn: Binding(get: { player.isShuffled }, set: { player.setShuffle($0) })) {
                 Image(systemName: "shuffle")
                     .symbolEffect(.bounce, value: reduceMotion ? false : player.isShuffled)
@@ -186,9 +186,14 @@ private struct TransportButtons: View {
                 // Pause while the next song loads too: it's about to play.
                 Image(systemName: player.state == .playing || player.state == .preparing ? "pause.fill" : "play.fill")
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                    .foregroundStyle(Self.transportColour)
-                    .font(Theme.Typography.transportIcon)
-                    .frame(width: 24)
+                    .font(Theme.Typography.controlIcon)
+                    .foregroundStyle(Theme.Palette.window)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        Self.transportColour.opacity(player.queue.isEmpty ? 0.26 : 1),
+                        in: Circle()
+                    )
+                    .contentShape(Circle())
             }
             .focusable(false)
             .accessibilityLabel(player.state == .playing || player.state == .preparing ? "Pause" : "Play")

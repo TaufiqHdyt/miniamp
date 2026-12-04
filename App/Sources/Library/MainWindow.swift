@@ -123,7 +123,9 @@ struct MainWindow: View {
                         }
                         .focusable(false)
                         .help(showsSidebar ? "Hide Sidebar" : "Show Sidebar")
-                        navigationTitleLabel(libraryTitle)
+                        if app.isSearching || !app.libraryPath.isEmpty || (selection != .albums && selection != .artists) {
+                            navigationTitleLabel(libraryTitle)
+                        }
                     }
                 }
                 .withoutSharedBackground()

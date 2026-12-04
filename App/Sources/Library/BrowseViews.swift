@@ -9,27 +9,29 @@ struct ArtistsView: View {
     @State private var loaded = false
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130, maximum: 180), spacing: Theme.Spacing.l)],
-                      spacing: Theme.Spacing.page) {
-                ForEach(artists) { artist in
-                    NavigationLink(value: LibraryDestination.artist(artist.id, name: artist.name)) {
-                        ArtistTile(artist: artist, artwork: library.artwork)
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("Play") { play(artist, shuffled: false) }
-                        Button("Shuffle") { play(artist, shuffled: true) }
+        VStack(spacing: 0) {
+            CollectionHeader(title: "Artists", count: count) { EmptyView() }
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130, maximum: 180), spacing: Theme.Spacing.l)],
+                          spacing: Theme.Spacing.page) {
+                    ForEach(artists) { artist in
+                        NavigationLink(value: LibraryDestination.artist(artist.id, name: artist.name)) {
+                            ArtistTile(artist: artist, artwork: library.artwork)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Play") { play(artist, shuffled: false) }
+                            Button("Shuffle") { play(artist, shuffled: true) }
+                        }
                     }
                 }
+                .padding(Theme.Spacing.page)
             }
-            .padding(Theme.Spacing.page)
-        }
-        .overlay {
-            if loaded && artists.isEmpty { ContentUnavailableView("No Artists", systemImage: "music.microphone") }
+            .overlay {
+                if loaded && artists.isEmpty { ContentUnavailableView("No Artists", systemImage: "music.microphone") }
+            }
         }
         .navigationTitle("Artists")
-        .pageSummary(artists.isEmpty ? "" : count)
         .task(id: library.revision) {
             let found = (try? await library.artists()) ?? []
             if found != artists { artists = found }
@@ -106,23 +108,26 @@ struct AlbumsView: View {
 
     var body: some View {
         let shown = shown
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: Theme.Spacing.l)], spacing: Theme.Spacing.page) {
-                ForEach(shown) { album in
-                    AlbumLink(app: app, library: library, album: album, width: nil)
+        VStack(spacing: 0) {
+            CollectionHeader(title: "Albums", count: count(shown.count)) { controls }
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 154, maximum: 220), spacing: Theme.Spacing.l)],
+                          spacing: Theme.Spacing.xl) {
+                    ForEach(shown) { album in
+                        AlbumLink(app: app, library: library, album: album, width: nil)
+                    }
                 }
+                .padding(Theme.Spacing.page)
             }
-            .padding(Theme.Spacing.page)
-        }
-        .overlay {
-            if loaded && albums.isEmpty {
-                ContentUnavailableView("No Albums", systemImage: "square.stack")
-            } else if loaded && shown.isEmpty, let decade {
-                ContentUnavailableView("No Albums from the \(String(decade))s", systemImage: "square.stack")
+            .overlay {
+                if loaded && albums.isEmpty {
+                    ContentUnavailableView("No Albums", systemImage: "square.stack")
+                } else if loaded && shown.isEmpty, let decade {
+                    ContentUnavailableView("No Albums from the \(String(decade))s", systemImage: "square.stack")
+                }
             }
         }
         .navigationTitle("Albums")
-        .pageSummary(albums.isEmpty ? "" : count(shown.count)) { controls }
         .task(id: library.revision) {
             let found = (try? await library.albums()) ?? []
             if found != albums { albums = found }
