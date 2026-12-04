@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "MiniAmpKit", targets: ["MiniAmpKit"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.0"),
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1"),
     ],
     targets: [
         // A C++ shim exposing a C API over TagLib, so Swift doesn't need C++ interop. TagLib
