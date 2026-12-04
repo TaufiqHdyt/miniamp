@@ -49,6 +49,18 @@ import Testing
         #expect(try positions(id) == [0, 1])
     }
 
+    @Test func searchingAPlaylistKeepsItsScopeOrderAndEntryIDs() throws {
+        let id = try db.writer.write { try Playlists.create(named: "Mix", trackIds: [ids[1], ids[0], ids[1]], $0) }
+        let entries = try items(id)
+        let matches = try db.writer.read {
+            try LibraryQueries.tracks(in: .playlist(id), sort: TrackSort(.playlistOrder), matching: "band", $0)
+        }
+        #expect(matches.map(\.id) == entries)
+        #expect(matches.map(\.track.title) == ["B", "A", "B"])
+        let outside = try db.writer.read { try LibraryQueries.tracks(in: .playlist(id), matching: "C", $0) }
+        #expect(outside.isEmpty)
+    }
+
     @Test func moveUsesDropRowsCountedBeforeTheMove() throws {
         let id = try db.writer.write { try Playlists.create(named: "Mix", trackIds: ids, $0) }
         var e = try items(id) // A B C D

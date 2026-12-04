@@ -8,23 +8,36 @@ struct ArtistPageView: View {
     let library: Library
     let artistID: Int64
     let initialName: String
+    @Environment(\.pageSearch) private var search
     @State private var page: ArtistPage?
     @State private var loaded = false
+    @State private var songMatches: (query: String, tracks: [TrackInfo])?
 
     var body: some View {
         ScrollView {
             if let page {
+                let albums = search.isActive ? page.albums.filter(search.matches) : page.albums
+                let appearances = search.isActive ? page.appearsOn.filter(search.matches) : page.appearsOn
+                let songs = search.isActive ? (songMatches?.query == search.query ? songMatches?.tracks ?? [] : []) : page.topSongs
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     header(page)
-                    if !page.topSongs.isEmpty { topSongs(page) }
-                    if !page.albums.isEmpty {
+                    if !songs.isEmpty { topSongs(page, showing: songs) }
+                    if !albums.isEmpty {
                         Shelf(title: "Albums") {
-                            ForEach(page.albums) { AlbumLink(app: app, library: library, album: $0, subtitle: .year) }
+                            ForEach(albums) { AlbumLink(app: app, library: library, album: $0, subtitle: .year) }
                         }
                     }
-                    if !page.appearsOn.isEmpty {
+                    if !appearances.isEmpty {
                         Shelf(title: "Appears On") {
-                            ForEach(page.appearsOn) { AlbumLink(app: app, library: library, album: $0) }
+                            ForEach(appearances) { AlbumLink(app: app, library: library, album: $0) }
+                        }
+                    }
+                    if search.isActive && songs.isEmpty && albums.isEmpty && appearances.isEmpty {
+                        if songMatches?.query == search.query {
+                            ContentUnavailableView.search(text: search.query)
+                        } else {
+                            ProgressView().controlSize(.small)
+                                .frame(maxWidth: .infinity)
                         }
                     }
                 }
@@ -35,6 +48,19 @@ struct ArtistPageView: View {
             if loaded && page == nil { ContentUnavailableView("This artist is no longer in the library", systemImage: "music.microphone") }
         }
         .navigationTitle(page?.artist.name ?? initialName)
+        .task(id: SearchKey(query: search.query, revision: library.revision)) {
+            let query = search.query
+            guard !query.isEmpty else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(120))
+                let tracks = try await library.tracks(in: .artist(artistID), matching: query)
+                if !Task.isCancelled { songMatches = (query, tracks) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                songMatches = (query, [])
+                app.error = error.localizedDescription
+            }
+        }
         .task(id: library.revision) {
             do {
                 let found = try await library.artistPage(artistID)
@@ -57,19 +83,26 @@ struct ArtistPageView: View {
         }
     }
 
-    private func topSongs(_ page: ArtistPage) -> some View {
+    private struct SearchKey: Equatable {
+        let query: String
+        let revision: Int
+    }
+
+    private func topSongs(_ page: ArtistPage, showing songs: [TrackInfo]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             HStack(alignment: .firstTextBaseline) {
-                Text(page.plays.isEmpty ? "Songs" : "Top Songs").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(search.isActive || page.plays.isEmpty ? "Songs" : "Top Songs").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
-                NavigationLink(value: LibraryDestination.artistSongs(artistID, page.artist.name)) { Text("See All") }
-                    .buttonStyle(.link)
+                if !search.isActive {
+                    NavigationLink(value: LibraryDestination.artistSongs(artistID, page.artist.name)) { Text("See All") }
+                        .buttonStyle(.link)
+                }
             }
             .padding(.horizontal, Theme.Spacing.page)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: Theme.Spacing.l)], spacing: 0) {
-                ForEach(page.topSongs) { info in
+                ForEach(songs) { info in
                     SongRow(app: app, info: info, leading: .cover, showsAlbum: true, plays: page.plays[info.track.id ?? 0],
-                            offersArtist: false) { app.play(page.topSongs, from: info.id) }
+                            offersArtist: false) { app.play(songs, from: info.id) }
                 }
             }
             .padding(.horizontal, Theme.Spacing.inset)

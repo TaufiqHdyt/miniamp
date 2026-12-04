@@ -28,7 +28,7 @@ enum ShortcutPreset: String, CaseIterable {
 }
 
 enum KeyboardSheet: String, Identifiable {
-    case jump, time, commands, shortcuts, output
+    case jump, jumpLibrary, time, commands, shortcuts, output
     var id: Self { self }
 }
 
@@ -75,6 +75,7 @@ enum AppAction: String, CaseIterable, Identifiable {
     case shortcuts = "Keyboard Shortcuts"
 
     var id: Self { self }
+    var title: String { self == .find ? "Search Current Page" : rawValue }
 
     var classicKey: String? {
         switch self {
@@ -221,7 +222,8 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .volumeUp: !player.isSendingDoP && player.appVolume < 1
         case .volumeDown: !player.isSendingDoP && player.appVolume > 0
         case .mute: !player.isSendingDoP
-        case .find, .addFolder, .newPlaylist, .home, .albums, .stats, .duplicates: app.library != nil
+        case .find: app.library != nil || app.fullView == .upNext
+        case .addFolder, .newPlaylist, .home, .albums, .stats, .duplicates: app.library != nil
         case .backToLibrary: app.fullView != nil
         case .jump: app.library != nil || !player.queue.isEmpty
         default: true
@@ -252,9 +254,7 @@ extension AppState {
         case .seekForwardOneSecond: skip(by: 1)
         case .jump: keyboardSheet = .jump
         case .jumpTime: keyboardSheet = .time
-        case .find:
-            showFullView(nil, focus: false)
-            searchFocusRequests += 1
+        case .find: pageSearchRequests += 1
         case .open: importingFiles = true
         case .openFolder: playFolder()
         case .addFolder: addingFolder = true
@@ -366,6 +366,10 @@ struct WindowKeyboard: NSViewRepresentable {
             guard let app, let key = event.charactersIgnoringModifiers else { return false }
             let modifiers = event.modifierFlags.intersection(CustomShortcut.modifierMask)
             if (key == "\t" || key == "\u{19}"), modifiers.subtracting([.control, .shift]).isEmpty {
+                return true
+            }
+            if key.lowercased() == "f", modifiers == .command, AppAction.find.isEnabled(in: app) {
+                if !event.isARepeat { app.run(.find) }
                 return true
             }
             guard !editingText else { return false }

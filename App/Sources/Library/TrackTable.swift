@@ -22,6 +22,7 @@ struct TrackTable: NSViewRepresentable {
     var playlist: Int64?
     @Binding var sort: TrackSort
     var acceptsRequestedFocus = true
+    var allowsReordering = true
 
     var inPlaylist: Bool { playlist != nil }
 
@@ -277,7 +278,7 @@ struct TrackTable: NSViewRepresentable {
         /// playlist shown in its own order.
         private var canReorder: Bool {
             guard let config, config.inPlaylist else { return false }
-            return config.sort == TrackSort(.playlistOrder)
+            return config.allowsReordering && config.sort == TrackSort(.playlistOrder)
         }
 
         /// Any row can be dragged to a playlist in the sidebar (as its file); in a playlist in

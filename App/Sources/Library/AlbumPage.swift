@@ -7,6 +7,7 @@ struct AlbumPageView: View {
     let library: Library
     let albumID: Int64
     let initialTitle: String?
+    @Environment(\.pageSearch) private var search
     @State private var album: AlbumSummary?
     @State private var tracks: [TrackInfo] = []
     @State private var more: [AlbumSummary] = []
@@ -15,15 +16,20 @@ struct AlbumPageView: View {
     @State private var loaded = false
 
     var body: some View {
+        let shown = search.isActive ? tracks.filter(search.matches) : tracks
         ScrollView {
             if let album {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                     Group {
                         header(album)
-                        songs(album)
+                        if search.isActive && shown.isEmpty {
+                            ContentUnavailableView.search(text: search.query)
+                        } else {
+                            songs(album, showing: shown)
+                        }
                         footer(album)
                     }
-                    if !more.isEmpty {
+                    if !search.isActive && !more.isEmpty {
                         Shelf(title: "More by \(moreBy)") {
                             ForEach(more) { AlbumLink(app: app, library: library, album: $0, subtitle: .year) }
                         }
@@ -52,7 +58,7 @@ struct AlbumPageView: View {
     }
 
     @ViewBuilder
-    private func songs(_ album: AlbumSummary) -> some View {
+    private func songs(_ album: AlbumSummary, showing tracks: [TrackInfo]) -> some View {
         let discs = Dictionary(grouping: tracks) { $0.track.discNumber ?? 1 }
         VStack(alignment: .leading, spacing: 0) {
             ForEach(discs.keys.sorted(), id: \.self) { disc in

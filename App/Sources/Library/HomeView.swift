@@ -6,28 +6,35 @@ import SwiftUI
 struct HomeView: View {
     let app: AppState
     let library: Library
+    @Environment(\.pageSearch) private var search
     @State private var shelves = HomeShelves()
     @State private var loaded = false
 
     var body: some View {
+        let recentlyPlayed = matching(shelves.recentlyPlayed)
+        let recentlyAdded = matching(shelves.recentlyAdded)
+        let rediscover = matching(shelves.rediscover)
+        let topSongs = search.isActive ? shelves.topThisMonth.filter(search.matches) : shelves.topThisMonth
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                if !shelves.recentlyPlayed.isEmpty {
-                    albumShelf("Recently Played", shelves.recentlyPlayed)
+                if !recentlyPlayed.isEmpty {
+                    albumShelf("Recently Played", recentlyPlayed)
                 }
-                if !shelves.topThisMonth.isEmpty { topThisMonth }
-                if !shelves.recentlyAdded.isEmpty {
-                    albumShelf("Recently Added", shelves.recentlyAdded, seeAll: { app.sidebarRequest = .albums })
+                if !topSongs.isEmpty { topThisMonth(topSongs) }
+                if !recentlyAdded.isEmpty {
+                    albumShelf("Recently Added", recentlyAdded, seeAll: search.isActive ? nil : { app.sidebarRequest = .albums })
                 }
-                if !shelves.rediscover.isEmpty {
-                    albumShelf("Rediscover", shelves.rediscover)
+                if !rediscover.isEmpty {
+                    albumShelf("Rediscover", rediscover)
                 }
             }
             .padding(.top, Theme.Spacing.m)
             .padding(.bottom, Theme.Spacing.xl)
         }
         .overlay {
-            if loaded && shelves.isEmpty {
+            if loaded && search.isActive && recentlyPlayed.isEmpty && recentlyAdded.isEmpty && rediscover.isEmpty && topSongs.isEmpty {
+                ContentUnavailableView.search(text: search.query)
+            } else if loaded && shelves.isEmpty {
                 ContentUnavailableView("No Music Yet", systemImage: "music.note.house",
                                        description: Text("Add a music folder with File › Add Music Folder…"))
             }
@@ -52,14 +59,18 @@ struct HomeView: View {
         }
     }
 
-    private var topThisMonth: some View {
+    private func matching(_ albums: [AlbumSummary]) -> [AlbumSummary] {
+        search.isActive ? albums.filter(search.matches) : albums
+    }
+
+    private func topThisMonth(_ songs: [TrackInfo]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Text("Top This Month").font(Theme.Typography.sectionTitle).accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, Theme.Spacing.page)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: Theme.Spacing.l)], spacing: 0) {
-                ForEach(shelves.topThisMonth) { info in
+                ForEach(songs) { info in
                     SongRow(app: app, info: info, leading: .cover, showsArtist: true) {
-                        app.play(shelves.topThisMonth, from: info.id)
+                        app.play(songs, from: info.id)
                     }
                 }
             }

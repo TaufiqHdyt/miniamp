@@ -4,8 +4,9 @@ import SwiftUI
 struct AppCommands: Commands {
     let app: AppState
     @AppStorage("showsLibrarySidebar") private var showsSidebar = true
+
     private func command(_ action: AppAction, title: String? = nil) -> some View {
-        Button(title ?? action.rawValue) { app.run(action) }
+        Button(title ?? action.title) { app.run(action) }
             .keyboardShortcut(action.windowKey ? nil : action.shortcut)
             .disabled(!action.isEnabled(in: app))
     }
@@ -24,7 +25,7 @@ struct AppCommands: Commands {
                 .disabled(app.library == nil)
         }
         CommandGroup(replacing: .textEditing) {
-            command(.find, title: "Find")
+            command(.find, title: "Find…")
         }
         CommandGroup(replacing: .sidebar) {
             Button(showsSidebar ? "Hide Sidebar" : "Show Sidebar") { showsSidebar.toggle() }

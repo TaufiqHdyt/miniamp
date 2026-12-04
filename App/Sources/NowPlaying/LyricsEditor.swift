@@ -20,6 +20,7 @@ struct LyricsEditor: View {
     @State private var selected: Int?
     @State private var destination: Library.LyricsDestination = .tags
     @State private var confirmsRemoval = false
+    @State private var showsFormatHelp = false
     @FocusState private var syncFocused: Bool
 
     enum Mode: Hashable { case text, sync }
@@ -29,13 +30,20 @@ struct LyricsEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             header
-            Picker("Mode", selection: $mode) {
-                Text("Text").tag(Mode.text)
-                Text("Sync").tag(Mode.sync)
+            HStack {
+                Picker("Mode", selection: $mode) {
+                    Text("Text").tag(Mode.text)
+                    Text("Sync").tag(Mode.sync)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                Spacer()
+                if mode == .text {
+                    Button("LRC Format", systemImage: "questionmark.circle") { showsFormatHelp.toggle() }
+                        .popover(isPresented: $showsFormatHelp) { formatHelp }
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
             switch mode {
             case .text: textMode
             case .sync: syncMode
@@ -87,20 +95,24 @@ struct LyricsEditor: View {
         }
     }
 
-    /// The lyrics as they'll show: times, the second voice on the right.
+    /// The lyrics as they'll show, with each vocalist identified.
     private func preview(_ lyrics: Lyrics) -> some View {
-        List {
+        let names = lyrics.voiceNames
+        return List {
             Section(lyrics.isSynced ? "As Shown" : "As Shown (Not Timed)") {
                 ForEach(lyrics.lines) { line in
-                    let side = VoiceSide(line)
+                    let side = VoiceSide(line, names: names)
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
                         if let time = line.time {
                             Text(LyricsDocument.format(time)).font(Theme.Typography.timecode).foregroundStyle(.secondary)
                         }
-                        Text(verbatim: line.text.isEmpty ? "♪" : line.text)
-                            .foregroundStyle(line.text.isEmpty ? .secondary : .primary)
-                            .multilineTextAlignment(side.textAlignment)
-                            .frame(maxWidth: .infinity, alignment: side.frameAlignment)
+                        VStack(alignment: side.alignment, spacing: Theme.Spacing.xxs) {
+                            if let label = side.label { VocalistLabel(name: label) }
+                            Text(verbatim: line.text.isEmpty ? "♪" : line.text)
+                                .foregroundStyle(line.text.isEmpty ? .secondary : .primary)
+                        }
+                        .multilineTextAlignment(side.textAlignment)
+                        .frame(maxWidth: .infinity, alignment: side.frameAlignment)
                     }
                     .font(.callout)
                 }
@@ -109,6 +121,26 @@ struct LyricsEditor: View {
         .listStyle(.inset)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
         .fieldSurface()
+    }
+
+    private var formatHelp: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text("Enhanced LRC").font(.headline)
+            Text("Start each line with its time in square brackets. Put a time in angle brackets before each word or syllable you want to highlight.")
+            Text("Use v1: through v99: to identify singers. Add a header for each singer you want to name. Give overlapping parts the same line time.")
+            Text(verbatim: """
+                [v1:Mina]
+                [v2:Aria]
+                [v3:Jules]
+                [00:12.00]v1: <00:12.00>Hold <00:12.60>on
+                [00:12.00]v2: <00:12.15>Stay <00:12.75>here
+                [00:14.00]v3: <00:14.00>With <00:14.50>me
+                """)
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
+        }
+        .padding(Theme.Spacing.l)
+        .frame(width: 390)
     }
 
     /// What to know about the text as written.
@@ -131,7 +163,6 @@ struct LyricsEditor: View {
         if odd > 0 {
             notes.append("\(odd) \(odd == 1 ? "line starts" : "lines start") with a time that can't be read (it should look like [01:23.45]).")
         }
-        if lyrics.hasVoices { notes.append("A duet: v2: lines show on the right.") }
         return notes
     }
 

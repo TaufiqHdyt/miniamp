@@ -64,6 +64,20 @@ import Testing
         #expect(albums.map(\.title) == ["Routine"])
     }
 
+    @Test func searchingArtistSongsRequiresBothTheCreditAndTheQuery() throws {
+        let db = try library()
+        let artists = try db.writer.read { try LibraryQueries.artists($0) }
+        let walker = try #require(artists.first { $0.name == "Alan Walker" })
+        let scoped = try db.writer.read { db in
+            try LibraryQueries.tracks(in: .artist(walker.id), matching: "routine", db)
+        }
+        #expect(scoped.map(\.track.title) == ["Routine"])
+        let outside = try db.writer.read { db in
+            try LibraryQueries.tracks(in: .artist(walker.id), matching: "september", db)
+        }
+        #expect(outside.isEmpty)
+    }
+
     @Test func membersKeepTheirIdsAndGoWithTheirLastCredit() throws {
         let db = try library()
         let before = try db.writer.read { try LibraryQueries.artists($0) }

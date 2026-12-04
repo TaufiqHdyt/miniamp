@@ -12,8 +12,7 @@ public struct Lyrics: Sendable, Equatable {
         /// Word timings from enhanced LRC, in order; empty when the line has none. Their
         /// texts, joined, make up `text`.
         public var words: [Word] = []
-        /// Who sings it, in a duet: 1 for `v1:`, 2 for `v2:`, and so on (the prefix is taken
-        /// out of `text`). Nil when the line has no prefix.
+        /// Who sings it: 1 for `v1:`, 2 for `v2:`, and so on. Nil for an unmarked line.
         public var voice: Int?
     }
 
@@ -36,8 +35,16 @@ public struct Lyrics: Sendable, Equatable {
     }
 
     public var isSynced: Bool { lines.first?.time != nil }
-    /// Some line is sung by a second (or later) voice: a duet.
-    public var hasVoices: Bool { lines.contains { ($0.voice ?? 1) > 1 } }
+    public var hasVoices: Bool { lines.contains { $0.voice != nil } }
+
+    /// Optional vocalist names from MiniAmp's `[v1:Name]` LRC headers.
+    public var voiceNames: [Int: String] {
+        var names: [Int: String] = [:]
+        for (key, name) in metadata where !name.isEmpty {
+            if let voice = Self.voiceNumber(Substring(key)) { names[voice] = name }
+        }
+        return names
+    }
     public var hasWordTiming: Bool { lines.contains { !$0.words.isEmpty } }
     /// No words to show (and not known to be instrumental): treat as no lyrics.
     public var isEmpty: Bool { !isInstrumental && lines.allSatisfy { $0.text.isEmpty } }
@@ -53,18 +60,43 @@ public struct LyricsPosition: Sendable, Equatable {
     public var line: Int?
     /// In a word-timed line, the last word that has started (it and those before it are sung).
     public var word: Int?
+    /// Other voices that started at the same timestamp, by line index. -1 means no word yet.
+    private var simultaneousWords: [Int: Int] = [:]
 
     public init(line: Int? = nil, word: Int? = nil) {
         self.line = line
         self.word = word
     }
+
+    public func isActive(_ line: Int) -> Bool { self.line == line || simultaneousWords[line] != nil }
+
+    public func word(in line: Int) -> Int? {
+        if self.line == line { return word }
+        return simultaneousWords[line].flatMap { $0 >= 0 ? $0 : nil }
+    }
+
+    public var firstActiveLine: Int? { simultaneousWords.keys.min() ?? line }
+
+    fileprivate mutating func includeLine(_ line: Int, word: Int?) { simultaneousWords[line] = word ?? -1 }
+
+    fileprivate var simultaneousLines: Dictionary<Int, Int>.Keys { simultaneousWords.keys }
 }
 
 extension Lyrics {
     public func position(at time: Duration) -> LyricsPosition {
         guard isSynced, let line = Self.lastIndex(in: lines, startedBy: time, at: \.time) else { return LyricsPosition() }
-        let words = lines[line].words
-        return LyricsPosition(line: line, word: words.isEmpty ? nil : Self.lastIndex(in: words, startedBy: time, at: \.time))
+        func word(in index: Int) -> Int? { Self.lastIndex(in: lines[index].words, startedBy: time, at: \.time) }
+        var position = LyricsPosition(line: line, word: word(in: line))
+        guard line > 0, lines[line - 1].time == lines[line].time, let voice = lines[line].voice else { return position }
+        var voices: Set<Int> = [voice]
+        var index = line - 1
+        while index >= 0, lines[index].time == lines[line].time {
+            if let voice = lines[index].voice, voices.insert(voice).inserted {
+                position.includeLine(index, word: word(in: index))
+            }
+            index -= 1
+        }
+        return position
     }
 
     /// The next time after `time` at which `position(at:)` changes, or nil if it never does again.
@@ -74,13 +106,15 @@ extension Lyrics {
         var next: Duration?
         let nextLine = (current.line ?? -1) + 1
         if nextLine < lines.count { next = lines[nextLine].time }
-        if let line = current.line {
+        func includeNextWord(in line: Int) {
             let words = lines[line].words
-            let nextWord = (current.word ?? -1) + 1
+            let nextWord = (current.word(in: line) ?? -1) + 1
             if nextWord < words.count, words[nextWord].time > time {
                 next = min(next ?? words[nextWord].time, words[nextWord].time)
             }
         }
+        if let line = current.line { includeNextWord(in: line) }
+        for line in current.simultaneousLines { includeNextWord(in: line) }
         return next
     }
 
@@ -105,8 +139,8 @@ extension Lyrics {
     ///   go past 59. A line can have several (`[00:12.00][01:30.00]a chorus`).
     /// - `[offset:+n]` moves every time n ms earlier (a negative n, later).
     /// - In a synced file, lines with no time are dropped: there's nowhere to put them.
-    /// - A line can start with who sings it, `v1:` or `v2:` (duets, as Apple Music's lyrics
-    ///   mark them); see `Line.voice`.
+    /// - A line can start with `v1:` through `v99:`. MiniAmp supports optional `[v1:Name]`
+    ///   headers. Different identified voices with the same line time advance together.
     public init(lrc text: String) {
         var timed: [(time: Duration, order: Int, text: String, words: [Word], voice: Int?)] = []
         var plain: [(text: String, voice: Int?)] = []
@@ -136,9 +170,10 @@ extension Lyrics {
                 // The prefix after the first word's time: "<00:12.00>v2: words".
                 if voice == nil, let first = words.first {
                     let (found, rest) = Self.voice(Substring(first.text))
-                    if let found, !rest.isEmpty {
+                    if let found {
                         voice = found
                         words[0].text = String(rest)
+                        if rest.isEmpty { words.removeFirst() }
                         line = words.map(\.text).joined()
                     }
                 }
@@ -178,19 +213,26 @@ extension Lyrics {
     /// number from 1 to 99 and a colon; anything else is left as words.
     static func voice(_ text: Substring) -> (Int?, Substring) {
         let trimmed = text.drop { $0 == " " || $0 == "\t" }
-        guard trimmed.first == "v" else { return (nil, text) }
-        let digits = trimmed.dropFirst().prefix { $0.isASCII && $0.isNumber }
-        guard (1...2).contains(digits.count), let number = Int(digits), number > 0,
-              trimmed.dropFirst(1 + digits.count).first == ":" else { return (nil, text) }
-        return (number, trimmed.dropFirst(2 + digits.count).drop { $0 == " " || $0 == "\t" })
+        guard trimmed.first == "v", let colon = trimmed.firstIndex(of: ":"),
+              let number = voiceNumber(trimmed[..<colon]) else { return (nil, text) }
+        return (number, trimmed[trimmed.index(after: colon)...].drop { $0 == " " || $0 == "\t" })
     }
 
-    /// "[ar:Someone]" → ("ar", "Someone"). Keys are letters only, lowercased.
+    private static func voiceNumber(_ key: Substring) -> Int? {
+        let digits = key.dropFirst()
+        guard key.first == "v", (1...2).contains(digits.count),
+              digits.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(digits), number > 0 else { return nil }
+        return number
+    }
+
+    /// "[ar:Someone]" → ("ar", "Someone"). Keys are letters or a numbered voice.
     static func headerTag(_ tag: Substring) -> (String, String)? {
         guard let colon = tag.firstIndex(of: ":") else { return nil }
-        let key = tag[..<colon].trimmingCharacters(in: .whitespaces)
+        let key = tag[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+        let value = tag[tag.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        if let voice = voiceNumber(Substring(key)), !value.isEmpty { return ("v\(voice)", value) }
         guard !key.isEmpty, key.allSatisfy(\.isLetter) else { return nil }
-        return (key.lowercased(), tag[tag.index(after: colon)...].trimmingCharacters(in: .whitespaces))
+        return (key, value)
     }
 
     /// "01:23.45", "1:23", "01:23.456", "01:23:45" (hundredths after a colon).

@@ -5,30 +5,42 @@ import SwiftUI
 struct ArtistsView: View {
     let app: AppState
     let library: Library
+    @Binding var showsSidebar: Bool
+    @Environment(\.pageSearch) private var search
     @State private var artists: [ArtistSummary] = []
     @State private var loaded = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            CollectionHeader(title: "Artists", count: count) { EmptyView() }
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130, maximum: 180), spacing: Theme.Spacing.l)],
-                          spacing: Theme.Spacing.page) {
-                    ForEach(artists) { artist in
-                        NavigationLink(value: LibraryDestination.artist(artist.id, name: artist.name)) {
-                            ArtistTile(artist: artist, artwork: library.artwork)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("Play") { play(artist, shuffled: false) }
-                            Button("Shuffle") { play(artist, shuffled: true) }
-                        }
+        let shown = search.isActive ? artists.filter { search.matches($0.name) } : artists
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130, maximum: 180), spacing: Theme.Spacing.l)],
+                      spacing: Theme.Spacing.page) {
+                ForEach(shown) { artist in
+                    NavigationLink(value: LibraryDestination.artist(artist.id, name: artist.name)) {
+                        ArtistTile(artist: artist, artwork: library.artwork)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Play") { play(artist, shuffled: false) }
+                        Button("Shuffle") { play(artist, shuffled: true) }
                     }
                 }
-                .padding(Theme.Spacing.page)
             }
-            .overlay {
-                if loaded && artists.isEmpty { ContentUnavailableView("No Artists", systemImage: "music.microphone") }
+            .padding(Theme.Spacing.page)
+        }
+        .overlay {
+            if loaded && shown.isEmpty {
+                if search.isActive { ContentUnavailableView.search(text: search.query) }
+                else { ContentUnavailableView("No Artists", systemImage: "music.microphone") }
+            }
+        }
+        .toolbar {
+            if app.libraryPath.isEmpty {
+                ToolbarItem(placement: .navigation) {
+                    LibraryToolbarNavigation(title: "Artists", count: loaded ? count(shown.count) : nil,
+                                             showsSidebar: $showsSidebar)
+                }
+                .withoutSharedBackground()
             }
         }
         .navigationTitle("Artists")
@@ -39,7 +51,7 @@ struct ArtistsView: View {
         }
     }
 
-    private var count: String { artists.count == 1 ? "1 artist" : "\(artists.count.formatted()) artists" }
+    private func count(_ total: Int) -> String { total == 1 ? "1 artist" : "\(total.formatted()) artists" }
 
     private func play(_ artist: ArtistSummary, shuffled: Bool) {
         Task {
@@ -70,8 +82,8 @@ private struct ArtistTile: View {
     }
 }
 
-/// A grid of album covers, sorted and filtered from the header. Clicking one opens its page.
-struct AlbumsView: View {
+/// A grid of album covers, sorted and filtered from the toolbar. Clicking one opens its page.
+struct AlbumsView<SearchField: View>: View {
     enum Sort: String, CaseIterable, Identifiable {
         case artist, title, year, recentlyAdded
         var id: Self { self }
@@ -87,6 +99,9 @@ struct AlbumsView: View {
 
     let app: AppState
     let library: Library
+    @Binding var showsSidebar: Bool
+    @ViewBuilder let searchField: () -> SearchField
+    @Environment(\.pageSearch) private var search
     @State private var albums: [AlbumSummary] = []
     @State private var loaded = false
     @AppStorage("albumSort") private var sort: Sort = .artist
@@ -95,7 +110,8 @@ struct AlbumsView: View {
     private var decade: Int? { decadeChoice == 0 ? nil : decadeChoice }
 
     private var shown: [AlbumSummary] {
-        let filtered = decade.map { d in albums.filter { $0.year.map { $0 / 10 * 10 == d } ?? false } } ?? albums
+        let byDecade = decade.map { d in albums.filter { $0.year.map { $0 / 10 * 10 == d } ?? false } } ?? albums
+        let filtered = search.isActive ? byDecade.filter(search.matches) : byDecade
         switch sort {
         case .artist: return filtered
         case .title: return filtered.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -108,22 +124,37 @@ struct AlbumsView: View {
 
     var body: some View {
         let shown = shown
-        VStack(spacing: 0) {
-            CollectionHeader(title: "Albums", count: count(shown.count)) { controls }
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 154, maximum: 220), spacing: Theme.Spacing.l)],
-                          spacing: Theme.Spacing.xl) {
-                    ForEach(shown) { album in
-                        AlbumLink(app: app, library: library, album: album, width: nil)
-                    }
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 154, maximum: 220), spacing: Theme.Spacing.l)],
+                      spacing: Theme.Spacing.xl) {
+                ForEach(shown) { album in
+                    AlbumLink(app: app, library: library, album: album, width: nil)
                 }
-                .padding(Theme.Spacing.page)
             }
-            .overlay {
-                if loaded && albums.isEmpty {
-                    ContentUnavailableView("No Albums", systemImage: "square.stack")
-                } else if loaded && shown.isEmpty, let decade {
-                    ContentUnavailableView("No Albums from the \(String(decade))s", systemImage: "square.stack")
+            .padding(Theme.Spacing.page)
+        }
+        .overlay {
+            if loaded && shown.isEmpty && search.isActive {
+                ContentUnavailableView.search(text: search.query)
+            } else if loaded && albums.isEmpty {
+                ContentUnavailableView("No Albums", systemImage: "square.stack")
+            } else if loaded && shown.isEmpty, let decade {
+                ContentUnavailableView("No Albums from the \(String(decade))s", systemImage: "square.stack")
+            }
+        }
+        .toolbar {
+            if app.libraryPath.isEmpty {
+                ToolbarItem(placement: .navigation) {
+                    LibraryToolbarNavigation(title: "Albums", count: loaded ? count(shown.count) : nil,
+                                             showsSidebar: $showsSidebar)
+                }
+                .withoutSharedBackground()
+                TrailingToolbarItem {
+                    HStack(spacing: Theme.Spacing.m) {
+                        yearFilter
+                        sortMenu
+                        searchField()
+                    }
                 }
             }
         }
@@ -135,27 +166,37 @@ struct AlbumsView: View {
         }
     }
 
-    private var controls: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Menu {
-                Picker("Years", selection: $decadeChoice) {
-                    Text("All Years").tag(0)
-                    Divider()
-                    ForEach(decades, id: \.self) { Text("\(String($0))s").tag($0) }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label(decade.map { "\(String($0))s" } ?? "All Years", systemImage: "line.3.horizontal.decrease")
+    private var yearFilter: some View {
+        let label = decade.map { "\(String($0))s" } ?? "All Years"
+        return Menu {
+            Picker("Years", selection: $decadeChoice) {
+                Text("All Years").tag(0)
+                Divider()
+                ForEach(decades, id: \.self) { Text("\(String($0))s").tag($0) }
             }
-            .fixedSize()
-            .help("Show albums from one decade")
+            .pickerStyle(.inline)
+        } label: {
+            Label(label, systemImage: "line.3.horizontal.decrease")
+                .labelStyle(.titleAndIcon)
+        }
+        .accessibilityLabel("Filter by Year")
+        .accessibilityValue(label)
+        .help("Filter albums by decade")
+    }
+
+    private var sortMenu: some View {
+        Menu {
             Picker("Sort By", selection: $sort) {
                 ForEach(Sort.allCases) { Text($0.label).tag($0) }
             }
-            .fixedSize()
-            .help("Sort albums")
+            .pickerStyle(.inline)
+        } label: {
+            Label(sort.label, systemImage: "arrow.up.arrow.down")
+                .labelStyle(.titleAndIcon)
         }
-        .labelStyle(.titleAndIcon)
+        .accessibilityLabel("Sort Albums")
+        .accessibilityValue(sort.label)
+        .help("Sort albums")
     }
 
     private func count(_ n: Int) -> String {

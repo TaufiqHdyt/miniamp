@@ -174,30 +174,38 @@ extension LibraryQueries {
 
     /// The tracks in `scope`, sorted. A playlist can hold a track more than once; each entry
     /// is its own row, identified by its playlist item (see `TrackInfo.id`).
-    public static func tracks(in scope: TrackScope, sort: TrackSort = .albumOrder, limit: Int? = nil,
+    public static func tracks(in scope: TrackScope, sort: TrackSort = .albumOrder, limit: Int? = nil, matching text: String = "",
                               _ db: Database) throws -> [TrackInfo] {
         var sql = TrackInfo.selectSQL
         var arguments: StatementArguments = [:]
+        var conditions: [String] = []
         var inPlaylist = false
         switch scope {
         case .all:
             break
         case .artist(let id):
-            sql += """
-
-                WHERE track.artistId IN (SELECT creditId FROM artistCredit WHERE artistId = :id)
-                   OR album.artistId IN (SELECT creditId FROM artistCredit WHERE artistId = :id)
-                """
+            conditions.append("""
+                (track.artistId IN (SELECT creditId FROM artistCredit WHERE artistId = :id)
+                 OR album.artistId IN (SELECT creditId FROM artistCredit WHERE artistId = :id))
+                """)
             arguments = ["id": id]
         case .album(let id):
-            sql += "\nWHERE track.albumId = :id"
+            conditions.append("track.albumId = :id")
             arguments = ["id": id]
         case .playlist(let id):
             sql = sql.replacingOccurrences(of: TrackInfo.selectColumns, with: TrackInfo.selectColumns + ", playlistItem.id AS playlistItemId")
-            sql += "\nJOIN playlistItem ON playlistItem.trackId = track.id\nWHERE playlistItem.playlistId = :id"
+            sql += "\nJOIN playlistItem ON playlistItem.trackId = track.id"
+            conditions.append("playlistItem.playlistId = :id")
             arguments = ["id": id]
             inPlaylist = true
         }
+        if !text.isEmpty {
+            guard let query = ftsQuery(text) else { return [] }
+            sql += "\nJOIN trackSearch ON trackSearch.rowid = track.id"
+            conditions.append("trackSearch MATCH :query")
+            _ = arguments.append(contentsOf: ["query": query])
+        }
+        if !conditions.isEmpty { sql += "\nWHERE " + conditions.joined(separator: " AND ") }
         sql += "\nORDER BY " + sort.orderBy(inPlaylist: inPlaylist)
         if let limit {
             sql += "\nLIMIT :limit"

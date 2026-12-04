@@ -42,7 +42,7 @@ struct LyricsView: View {
     var body: some View {
         ScrollViewReader { proxy in
             full
-            .onChange(of: follower?.position.line) { scroll(proxy, animated: true) }
+            .onChange(of: follower?.position.firstActiveLine) { scroll(proxy, animated: true) }
             .onChange(of: state) { scroll(proxy, animated: false) }
         }
         .task(id: LoadKey(url: url, online: app.looksUpLyricsOnline, providers: app.lyricsProviders.enabled,
@@ -110,9 +110,10 @@ struct LyricsView: View {
         switch state {
         case .found(let found) where !found.lyrics.isInstrumental:
             let synced = found.lyrics.isSynced
+            let names = found.lyrics.voiceNames
             ForEach(found.lyrics.lines) { line in
                 LyricLine(line: line, position: synced ? follower?.position ?? LyricsPosition() : nil,
-                          extras: extras(for: line), style: .full)
+                          extras: extras(for: line), style: .full, voiceNames: names)
                     .id(line.id)
                     .contentShape(Rectangle())
                     .onTapGesture {
@@ -132,7 +133,7 @@ struct LyricsView: View {
     }
 
     private var shareButton: some View {
-        Button { share(from: follower?.position.line) } label: { Label("Share", systemImage: "square.and.arrow.up") }
+        Button { share(from: follower?.position.firstActiveLine) } label: { Label("Share", systemImage: "square.and.arrow.up") }
             .help("Share up to five lines as an image")
     }
 
@@ -250,9 +251,10 @@ struct LyricsView: View {
             Label("Instrumental: \(providerName(found.source) ?? "the file") says this song has no words.", systemImage: "pianokeys")
                 .foregroundStyle(.secondary)
         case .found(let found):
+            let names = found.lyrics.voiceNames
             if found.lyrics.isSynced, let follower {
                 ForEach(found.lyrics.lines) { line in
-                    LyricLine(line: line, position: follower.position, extras: extras(for: line), style: .pane)
+                    LyricLine(line: line, position: follower.position, extras: extras(for: line), style: .pane, voiceNames: names)
                         .contentShape(Rectangle())
                         .onTapGesture { if let time = line.time { app.player.seek(to: follower.playbackTime(for: time)) } }
                         .contextMenu { shareMenuItem(from: line) }
@@ -261,8 +263,9 @@ struct LyricsView: View {
             } else if found.lyrics.hasVoices || found.lyrics.lines.contains(where: { !extras(for: $0).isEmpty }) {
                 // A row per line, so each has its romanization or translation under it.
                 ForEach(found.lyrics.lines) { line in
-                    let side = VoiceSide(line)
+                    let side = VoiceSide(line, names: names)
                     VStack(alignment: side.alignment, spacing: Theme.Spacing.xxs) {
+                        if let label = side.label { VocalistLabel(name: label) }
                         Text(verbatim: line.text.isEmpty ? " " : line.text)
                         ForEach(extras(for: line), id: \.self) { Text(verbatim: $0).font(.callout).foregroundStyle(.secondary) }
                     }
@@ -310,7 +313,7 @@ struct LyricsView: View {
 
     /// Keeps the line being sung a third of the way down.
     private func scroll(_ proxy: ScrollViewProxy, animated: Bool) {
-        guard case .found(let found) = state, found.lyrics.isSynced, let line = follower?.position.line else { return }
+        guard case .found(let found) = state, found.lyrics.isSynced, let line = follower?.position.firstActiveLine else { return }
         if animated && !reduceMotion {
             withAnimation(.easeInOut(duration: 0.22)) { proxy.scrollTo(line, anchor: UnitPoint(x: 0.5, y: 0.35)) }
         } else {
@@ -411,21 +414,23 @@ private struct LyricLine: View {
     /// Romanization and translation, under the line.
     var extras: [String] = []
     var style: LyricsStyle
+    let voiceNames: [Int: String]
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let current = position == nil || position?.line == line.id
+        let current = position?.isActive(line.id) ?? true
         let elapsed = position?.line.map { line.id < $0 } == true
         let color = lineColor(current: current, elapsed: elapsed)
-        let side = VoiceSide(line)
+        let side = VoiceSide(line, names: voiceNames)
         VStack(alignment: side.alignment, spacing: style == .full ? Theme.Spacing.xs : Theme.Spacing.xxs) {
+            if let label = side.label { VocalistLabel(name: label) }
             text(current: current, color: color).font(lineFont(current: current))
             ForEach(extras, id: \.self) { extra in
                 Text(verbatim: extra).font(style == .full ? .title3.weight(.semibold) : .callout)
                     .foregroundStyle(style == .full ? color : (current ? Color.primary : Color.secondary))
             }
         }
-        .opacity(style == .pane && elapsed && contrast != .increased ? 0.55 : 1)
+        .opacity(style == .pane && elapsed && !current && contrast != .increased ? 0.55 : 1)
         .multilineTextAlignment(side.textAlignment)
         .frame(maxWidth: .infinity, alignment: side.frameAlignment)
         .help(line.time.map { "Play from \(TimeFormat.minutes(Int($0.components.seconds)))" } ?? "")
@@ -456,7 +461,7 @@ private struct LyricLine: View {
                 // Sung words lit; the rest still to come.
                 let upcoming = lineColor(current: false, elapsed: false)
                 line.words.enumerated().reduce(Text(verbatim: "")) { text, item in
-                    let sung = item.offset <= (position?.word ?? -1)
+                    let sung = item.offset <= (position?.word(in: line.id) ?? -1)
                     return Text("\(text)\(Text(verbatim: item.element.text).foregroundStyle(sung ? color : upcoming))")
                 }
             } else {
@@ -466,14 +471,26 @@ private struct LyricLine: View {
     }
 }
 
-/// Which side a duet line goes on, as in Apple Music: the first voice (and lines with none)
-/// on the left, the others on the right.
 struct VoiceSide {
     let trailing: Bool
+    let label: String?
 
-    init(_ line: Lyrics.Line) { trailing = (line.voice ?? 1) > 1 }
+    init(_ line: Lyrics.Line, names: [Int: String]) {
+        trailing = line.voice.map { $0.isMultiple(of: 2) } ?? false
+        label = line.voice.map { names[$0] ?? String(localized: "Voice \($0)") }
+    }
 
     var alignment: HorizontalAlignment { trailing ? .trailing : .leading }
     var textAlignment: TextAlignment { trailing ? .trailing : .leading }
     var frameAlignment: Alignment { trailing ? .trailing : .leading }
+}
+
+struct VocalistLabel: View {
+    let name: String
+
+    var body: some View {
+        Text(verbatim: name)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+    }
 }

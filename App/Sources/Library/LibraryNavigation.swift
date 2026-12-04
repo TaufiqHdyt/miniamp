@@ -2,11 +2,157 @@ import AppKit
 import MiniAmpKit
 import SwiftUI
 
+struct PageSearch: Sendable {
+    let query: String
+    private let terms: [Substring]
+
+    init(_ text: String = "") {
+        query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        terms = query.split(whereSeparator: \.isWhitespace)
+    }
+
+    var isActive: Bool { !terms.isEmpty }
+
+    func matches(_ fields: String?...) -> Bool {
+        terms.allSatisfy { term in fields.contains { $0?.localizedStandardContains(term) == true } }
+    }
+
+    func matches(_ album: AlbumSummary) -> Bool { matches(album.title, album.artistName, album.year.map(String.init)) }
+
+    func matches(_ info: TrackInfo) -> Bool {
+        matches(info.track.title, info.artistName, info.albumTitle, info.albumArtistName, info.track.genre)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var pageSearch = PageSearch()
+}
+
+struct LibraryToolbarNavigation: View {
+    let title: String
+    var count: String?
+    @Binding var showsSidebar: Bool
+    var goBack: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Button { showsSidebar.toggle() } label: {
+                Label(showsSidebar ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.left")
+                    .labelStyle(.iconOnly)
+            }
+            .focusable(false)
+            .help(showsSidebar ? "Hide Sidebar" : "Show Sidebar")
+            if let goBack {
+                Button(action: goBack) {
+                    Label("Back", systemImage: "chevron.left")
+                        .labelStyle(.iconOnly)
+                }
+                .keyboardShortcut("[", modifiers: .command)
+                .focusable(false)
+                .help("Back (⌘[)")
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(.headline)
+                if let count {
+                    Text(count)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: 240, alignment: .leading)
+            .help(title)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+struct PageSearchField: NSViewRepresentable {
+    @Binding var text: String
+    let prompt: String
+    let focusRequest: Int?
+    let onEscape: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> SearchField {
+        let field = SearchField()
+        field.delegate = context.coordinator
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.searchChanged(_:))
+        return field
+    }
+
+    func updateNSView(_ field: SearchField, context: Context) {
+        context.coordinator.text = $text
+        context.coordinator.onEscape = onEscape
+        field.placeholderString = prompt
+        field.setAccessibilityLabel(prompt)
+        if field.stringValue != text {
+            field.stringValue = text
+            field.currentEditor()?.string = text
+        }
+        field.focusRequest = focusRequest
+        field.focusIfRequested()
+    }
+
+    final class SearchField: NSSearchField {
+        var focusRequest: Int?
+        private var handledRequest: Int?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            focusIfRequested()
+        }
+
+        func focusIfRequested() {
+            guard let request = focusRequest, handledRequest != request, window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, focusRequest == request, handledRequest != request, let window,
+                      window.makeFirstResponder(self) else { return }
+                handledRequest = request
+                selectText(nil)
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var text: Binding<String>?
+        var onEscape: (() -> Void)?
+
+        func controlTextDidChange(_ notification: Notification) {
+            if let field = notification.object as? NSSearchField { searchChanged(field) }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            guard command == #selector(NSResponder.cancelOperation(_:)), !textView.hasMarkedText(),
+                  let window = control.window, window.makeFirstResponder(nil) else { return false }
+            onEscape?()
+            return true
+        }
+
+        @objc func searchChanged(_ field: NSSearchField) {
+            if text?.wrappedValue != field.stringValue { text?.wrappedValue = field.stringValue }
+        }
+    }
+}
+
 /// A page opened over a sidebar item: an album or an artist, by id, or all an artist's songs.
 enum LibraryDestination: Hashable {
     case album(Int64, title: String?)
     case artist(Int64, name: String)
     case artistSongs(Int64, String)
+
+    var navigationTitle: String {
+        switch self {
+        case .album(_, let title): title ?? "Album"
+        case .artist(_, let name): name
+        case .artistSongs: "Songs"
+        }
+    }
 }
 
 extension AppState {

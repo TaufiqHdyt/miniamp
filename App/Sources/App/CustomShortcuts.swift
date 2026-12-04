@@ -117,7 +117,7 @@ private struct CustomShortcutSettings: View {
 
     private var matches: [AppAction] {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return AppAction.allCases.filter { search.isEmpty || $0.rawValue.localizedStandardContains(search) }
+        return AppAction.allCases.filter { search.isEmpty || $0.title.localizedStandardContains(search) }
     }
 
     var body: some View {
@@ -178,7 +178,7 @@ private struct CustomShortcutSettings: View {
     private func shortcutRow(_ action: AppAction) -> some View {
         let shortcut = app.customShortcuts[action.rawValue]
         return HStack(spacing: Theme.Spacing.s) {
-            Text(action.rawValue)
+            Text(action.title)
             Spacer()
             Button {
                 recording = action
@@ -197,7 +197,7 @@ private struct CustomShortcutSettings: View {
             }
             .buttonStyle(.bordered)
             .tint(recording == action ? .accentColor : nil)
-            .accessibilityLabel("Record shortcut for \(action.rawValue)")
+            .accessibilityLabel("Record shortcut for \(action.title)")
             .accessibilityValue(recording == action ? "Waiting for a key" : shortcut?.label ?? "Unassigned")
             Button {
                 app.customShortcuts.removeValue(forKey: action.rawValue)
@@ -210,7 +210,7 @@ private struct CustomShortcutSettings: View {
             .disabled(shortcut == nil)
             .opacity(shortcut == nil ? 0 : 1)
             .accessibilityHidden(shortcut == nil)
-            .accessibilityLabel("Clear shortcut for \(action.rawValue)")
+            .accessibilityLabel("Clear shortcut for \(action.title)")
             .help("Clear shortcut")
         }
         .controlSize(.small)
@@ -220,7 +220,7 @@ private struct CustomShortcutSettings: View {
         HStack(spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 if let recording {
-                    Text("Recording \(recording.rawValue)").font(.callout.weight(.medium))
+                    Text("Recording \(recording.title)").font(.callout.weight(.medium))
                     Text(message ?? "Press a key with optional Shift or Control.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -261,7 +261,7 @@ private struct CustomShortcutSettings: View {
             return true
         }
         if let conflict = app.customShortcuts.first(where: { $0.key != recording.rawValue && $0.value == shortcut }) {
-            message = "\(shortcut.label) is already assigned to \(conflict.key)."
+            message = "\(shortcut.label) is already assigned to \(AppAction(rawValue: conflict.key)?.title ?? conflict.key)."
             return true
         }
         app.customShortcuts[recording.rawValue] = shortcut

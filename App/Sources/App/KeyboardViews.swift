@@ -10,7 +10,7 @@ struct CommandPalette: View {
     var body: some View {
         let filter = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let actions = AppAction.allCases.filter {
-            $0 != .commands && $0.isEnabled(in: app) && (filter.isEmpty || $0.rawValue.localizedStandardContains(filter))
+            $0 != .commands && $0.isEnabled(in: app) && (filter.isEmpty || $0.title.localizedStandardContains(filter))
         }
         KeyboardPicker(prompt: "Search commands", query: $query, rows: actions) { action in
             app.commandAfterSheet = action
@@ -18,7 +18,7 @@ struct CommandPalette: View {
         } header: {
             Text("Find a Command").font(.headline)
         } label: { action in
-            LabeledContent(action.rawValue, value: action.keys(in: app))
+            LabeledContent(action.title, value: action.keys(in: app))
         }
     }
 }
@@ -27,13 +27,18 @@ struct JumpView: View {
     let app: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var scope = Scope.queue
+    @State private var scope: Scope
     @State private var libraryMatches: (query: String, tracks: [TrackInfo])?
     @State private var queueMetadata: [URL: QueueEntry] = [:]
 
     private enum Scope: String, CaseIterable {
         case queue = "Queue"
         case library = "Library"
+    }
+
+    init(app: AppState, startsInLibrary: Bool) {
+        self.app = app
+        _scope = State(initialValue: app.library != nil && (startsInLibrary || app.player.queue.isEmpty) ? .library : .queue)
     }
 
     private struct Result: Identifiable {
@@ -56,9 +61,10 @@ struct JumpView: View {
         let results = scope == .queue ? queueResults(queue, matching: needle) : libraryResults.map {
             Result(id: .library($0.id), entry: QueueEntry($0, url: $0.track.url), track: $0)
         }
+        let switchScope: (() -> Void)? = app.library == nil ? nil : { scope = scope == .queue ? .library : .queue }
         return KeyboardPicker(prompt: "Search by title, artist, or album", query: $query, rows: results,
                               actionTitle: "Play", emptyMessage: emptyMessage(queueIsEmpty: queue.isEmpty, needle: needle),
-                              isSearching: isSearching) { result in
+                              isSearching: isSearching, switchScope: switchScope) { result in
             switch result.id {
             case .queue(let item):
                 let player = app.player
@@ -71,7 +77,7 @@ struct JumpView: View {
             dismiss()
         } header: {
             HStack(spacing: Theme.Spacing.m) {
-                Text("Jump to Song").font(.headline)
+                Text(scope == .queue ? "Jump to Song" : "Jump to Library").font(.headline)
                 Spacer()
                 if app.library != nil {
                     Picker("Search in", selection: $scope) {
@@ -86,14 +92,11 @@ struct JumpView: View {
             resultRow(result, current: queue.currentIndex)
         }
         .id(scope)
-        .onAppear {
-            if queue.isEmpty, app.library != nil { scope = .library }
-        }
         .task(id: libraryQuery) {
             guard !libraryQuery.isEmpty, let library = app.library else { return }
             do {
                 try await Task.sleep(for: .milliseconds(120))
-                let matches = try await library.search(libraryQuery)
+                let matches = try await library.search(libraryQuery, limit: 1000)
                 if !Task.isCancelled { libraryMatches = (libraryQuery, matches) }
             } catch is CancellationError {
             } catch {
@@ -172,6 +175,7 @@ private struct KeyboardPicker<Row: Identifiable, Header: View, RowLabel: View>: 
     var actionTitle = "Choose"
     var emptyMessage = "No results"
     var isSearching = false
+    var switchScope: (() -> Void)? = nil
     let choose: (Row) -> Void
     @ViewBuilder let header: () -> Header
     @ViewBuilder let label: (Row) -> RowLabel
@@ -181,7 +185,8 @@ private struct KeyboardPicker<Row: Identifiable, Header: View, RowLabel: View>: 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             header()
-            PickerSearchField(prompt: prompt, query: $query, move: move, submit: commit, cancel: { dismiss() })
+            PickerSearchField(prompt: prompt, query: $query, move: move, submit: commit,
+                              cancel: { dismiss() }, switchScope: switchScope)
                 .frame(height: 24)
             ScrollViewReader { proxy in
                 List(rows, selection: $selection) { row in
@@ -195,6 +200,11 @@ private struct KeyboardPicker<Row: Identifiable, Header: View, RowLabel: View>: 
                 .scrollContentBackground(.hidden)
                 .onKeyPress(.return) {
                     commit()
+                    return .handled
+                }
+                .onKeyPress(keys: [.tab], phases: .down) { press in
+                    guard press.modifiers.subtracting(.shift).isEmpty, let switchScope else { return .ignored }
+                    switchScope()
                     return .handled
                 }
                 .onChange(of: selection) {
@@ -213,6 +223,11 @@ private struct KeyboardPicker<Row: Identifiable, Header: View, RowLabel: View>: 
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
             .fieldSurface(Theme.Palette.editor)
             HStack(spacing: Theme.Spacing.s) {
+                if switchScope != nil {
+                    Text("Tab switches scope")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if !rows.isEmpty {
                     Text("↑↓ Move")
                         .font(.caption)
@@ -251,6 +266,7 @@ private struct PickerSearchField: NSViewRepresentable {
     let move: (Int) -> Void
     let submit: () -> Void
     let cancel: () -> Void
+    let switchScope: (() -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -291,6 +307,9 @@ private struct PickerSearchField: NSViewRepresentable {
             case #selector(NSResponder.moveUp(_:)): field?.move(-1)
             case #selector(NSResponder.insertNewline(_:)): field?.submit()
             case #selector(NSResponder.cancelOperation(_:)): field?.cancel()
+            case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
+                guard let switchScope = field?.switchScope else { return false }
+                switchScope()
             default: return false
             }
             return true
@@ -383,7 +402,7 @@ struct ShortcutHelp: View {
                     if !shortcuts.isEmpty {
                         Section(group.rawValue) {
                             ForEach(shortcuts, id: \.action) { item in
-                                shortcutRow(item.action.rawValue, item.keys)
+                                shortcutRow(item.action.title, item.keys)
                             }
                         }
                     }

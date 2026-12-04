@@ -172,8 +172,8 @@ public final class Library {
         try await database.writer.write { try Playlists.move(itemIds, in: id, to: index, $0) }
     }
 
-    public func tracks(in scope: TrackScope, sort: TrackSort = .albumOrder) async throws -> [TrackInfo] {
-        try await database.writer.read { try LibraryQueries.tracks(in: scope, sort: sort, $0) }
+    public func tracks(in scope: TrackScope, sort: TrackSort = .albumOrder, matching text: String = "") async throws -> [TrackInfo] {
+        try await database.writer.read { try LibraryQueries.tracks(in: scope, sort: sort, matching: text, $0) }
     }
 
     /// Library tracks for these files, by URL (files outside the library are left out).

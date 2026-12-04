@@ -25,29 +25,64 @@ extension View {
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     Button { app.showFullView(nil) } label: {
-                        Label("Back to Library", systemImage: "chevron.left")
+                        Label("Library", systemImage: "chevron.left")
+                            .labelStyle(.titleAndIcon)
                     }
                     .keyboardShortcut(.cancelAction)
                     .focusable(false)
-                    .help("Back to the library (Esc)")
+                    .accessibilityLabel("Back to Library")
+                    .help("Back to Library (Esc)")
                 }
                 .withoutSharedBackground()
                 ToolbarItem(placement: .principal) {
-                    Picker("Now Playing Mode", selection: Binding(
-                        get: { app.fullView ?? .lyrics },
-                        set: { app.showFullView($0) }
-                    )) {
-                        Text(FullView.lyrics.label).tag(FullView.lyrics)
-                        Text(FullView.visualizer.label).tag(FullView.visualizer)
+                    if app.currentURL != nil {
+                        PlaybackModeControl(app: app)
+                    } else {
+                        Text(FullView.upNext.label)
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .focusable(false)
-                    .fixedSize()
                 }
                 .withoutSharedBackground()
-                ToolbarItemGroup(placement: .primaryAction) { controls }
-                    .withoutSharedBackground()
+                if app.fullView == .upNext {
+                    TrailingToolbarItem { controls }
+                } else {
+                    ToolbarItemGroup(placement: .primaryAction) { controls }
+                        .withoutSharedBackground()
+                }
             }
+    }
+}
+
+private struct PlaybackModeControl: View {
+    let app: AppState
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.xxs) {
+            ForEach([FullView.upNext, .lyrics, .visualizer], id: \.self) { mode in
+                let selected = app.fullView == mode
+                Button {
+                    if !selected { app.showFullView(mode) }
+                } label: {
+                    Text(mode.label)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(selected ? .primary : .secondary)
+                        .padding(.horizontal, Theme.Spacing.m)
+                        .frame(height: Theme.Control.compact - 2 * Theme.Spacing.xxs)
+                        .background(selected ? Theme.Palette.selection(contrast) : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(Theme.Spacing.xxs)
+        .background(Theme.Palette.panel(contrast), in: Capsule())
+        .overlay { Capsule().strokeBorder(Theme.Palette.border(contrast)).allowsHitTesting(false) }
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Playback View")
     }
 }

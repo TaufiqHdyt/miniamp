@@ -8,14 +8,23 @@ struct MainWindow: View {
     @Bindable var app: AppState
     @AppStorage("showsLibrarySidebar") private var showsSidebar = true
     @SceneStorage("sidebarSelection") private var selection: SidebarItem = .songs
-    @FocusState private var searchFocused: Bool
-    @State private var handledSearchRequest = 0
+    @State private var searchInput: (page: SearchPage, text: String)?
+    @State private var searchFocusRequest: Int?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(spacing: 0) {
-            windowContent
+            HStack(spacing: 0) {
+                if app.fullView == nil && showsSidebar {
+                    Sidebar(app: app, selection: Binding(get: { selection }, set: {
+                        if let item = $0 { selectLibraryPage(item) }
+                    }))
+                    .frame(width: 210)
+                    Divider()
+                }
+                windowContent.frame(minWidth: 550, maxWidth: .infinity, maxHeight: .infinity)
+            }
             Divider()
             PlayerBar(app: app)
         }
@@ -31,13 +40,21 @@ struct MainWindow: View {
         .background(WindowKeyboard(app: app).allowsHitTesting(false))
         .onChange(of: app.equalizerRequests) { app.showEqualizer(openWindow) }
         .onChange(of: app.settingsRequests) { openSettings() }
+        .onChange(of: searchPage) {
+            searchInput = nil
+            searchFocusRequest = nil
+        }
+        .onChange(of: app.pageSearchRequests) { _, request in
+            if searchPage != nil { searchFocusRequest = request }
+            else if app.library != nil { app.keyboardSheet = .jumpLibrary }
+        }
         .sheet(item: $app.keyboardSheet, onDismiss: {
             guard let action = app.commandAfterSheet else { return }
             app.commandAfterSheet = nil
             app.run(action)
         }) { sheet in
             switch sheet {
-            case .jump: JumpView(app: app)
+            case .jump, .jumpLibrary: JumpView(app: app, startsInLibrary: sheet == .jumpLibrary)
             case .time: JumpTimeView(app: app)
             case .commands: CommandPalette(app: app)
             case .shortcuts: ShortcutHelp(app: app)
@@ -90,152 +107,85 @@ struct MainWindow: View {
     private var windowContent: some View {
         if app.fullView == .upNext {
             NowPlayingView(app: app)
+                .environment(\.pageSearch, search)
                 .navigationTitle("Queue")
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        HStack(spacing: Theme.Spacing.m) {
-                            Button { app.showFullView(nil) } label: {
-                                Label("Back to Library", systemImage: "chevron.left")
-                                    .labelStyle(.iconOnly)
-                            }
-                            .keyboardShortcut(.cancelAction)
-                            .focusable(false)
-                            navigationTitleLabel("Queue")
-                        }
-                    }
-                    .withoutSharedBackground()
-                }
+                .fullViewToolbar(app: app) { pageSearchField }
         } else if let mode = app.fullView, let url = app.currentURL {
             FullPlayingView(app: app, url: url, mode: mode)
         } else {
-            HSplitView {
-                if showsSidebar {
-                    Sidebar(app: app, selection: Binding(get: { selection }, set: selectLibraryPage))
-                        .frame(minWidth: 180, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
-                }
-                detail
-                    .frame(minWidth: 550, maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    HStack(spacing: Theme.Spacing.m) {
-                        Button { showsSidebar.toggle() } label: {
-                            Label(showsSidebar ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.left")
-                                .labelStyle(.iconOnly)
-                        }
-                        .focusable(false)
-                        .help(showsSidebar ? "Hide Sidebar" : "Show Sidebar")
-                        if app.isSearching || !app.libraryPath.isEmpty || (selection != .albums && selection != .artists) {
-                            navigationTitleLabel(libraryTitle)
-                        }
-                    }
-                }
+            detail.toolbar { libraryToolbar }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var libraryToolbar: some ToolbarContent {
+        let isLibraryRoot = app.library != nil && app.libraryPath.isEmpty
+        let pagesWithCounts: Set<SidebarItem> = [.albums, .artists, .duplicates]
+        let pagesWithFilters: Set<SidebarItem> = [.albums, .stats, .duplicates]
+        if !isLibraryRoot || !pagesWithCounts.contains(selection) {
+            ToolbarItem(placement: .navigation) { libraryNavigation }
                 .withoutSharedBackground()
-                if #available(macOS 26, *) {
-                    ToolbarSpacer(.flexible, placement: .automatic)
-                    ToolbarItem(placement: .automatic) {
-                        librarySearch
-                    }
-                    .withoutSharedBackground()
-                } else {
-                    ToolbarItem(placement: .primaryAction) {
-                        librarySearch.padding(.leading, Theme.Spacing.l)
-                    }
-                }
+        }
+        if !isLibraryRoot || !pagesWithFilters.contains(selection) {
+            if searchPage != nil {
+                TrailingToolbarItem { pageSearchField }
             }
         }
     }
 
-    private var libraryTitle: String {
-        if let destination = app.libraryPath.last {
-            switch destination {
-            case .album(_, let title): return title ?? "Album"
-            case .artist(_, let name), .artistSongs(_, let name): return name
-            }
-        }
-        if app.isSearching { return "Search Results" }
+    private var libraryNavigation: LibraryToolbarNavigation {
+        let back: (() -> Void)? = app.libraryPath.isEmpty ? nil : { goBack() }
+        return LibraryToolbarNavigation(title: app.libraryPath.last?.navigationTitle ?? libraryPageTitle,
+                                        showsSidebar: $showsSidebar, goBack: back)
+    }
+
+    private func goBack() {
+        if !app.libraryPath.isEmpty { app.libraryPath.removeLast() }
+    }
+
+    private var libraryPageTitle: String {
         if case .playlist(let id) = selection {
             return app.playlists.first { $0.id == id }?.name ?? selection.title
         }
         return selection.title
     }
 
-    private func navigationTitleLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.headline)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .frame(maxWidth: 260, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
+    private enum SearchPage: Equatable {
+        case sidebar(SidebarItem), destination(LibraryDestination), queue
     }
 
-    private var librarySearch: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: "magnifyingglass")
-                .imageScale(.small)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            TextField("Search library", text: Binding(get: { app.searchText }, set: updateLibrarySearch))
-                .textFieldStyle(.plain)
-                .autocorrectionDisabled()
-                .accessibilityLabel("Search library")
-                .focused($searchFocused)
-                .onSubmit {
-                    guard app.isSearching else { return }
-                    focusLibraryContent()
-                }
-                .onChange(of: app.searchFocusRequests, initial: true) { _, request in
-                    guard request > handledSearchRequest else { return }
-                    handledSearchRequest = request
-                    searchFocused = true
-                }
-            if !app.searchText.isEmpty {
-                Button {
-                    updateLibrarySearch("")
-                    searchFocused = true
-                } label: {
-                    Label("Clear Library Search", systemImage: "xmark.circle.fill")
-                        .labelStyle(.iconOnly)
-                }
-                .buttonStyle(.plain)
-                .focusable(false)
-                .foregroundStyle(.secondary)
-                .help("Clear Library Search")
-            } else if !searchFocused {
-                Text("⌘F")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, Theme.Spacing.xs)
-                    .padding(.vertical, Theme.Spacing.xxs)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
-                    .accessibilityHidden(true)
+    private var searchPage: SearchPage? {
+        if app.fullView == .upNext { return .queue }
+        guard app.fullView == nil, app.library != nil else { return nil }
+        if let destination = app.libraryPath.last { return .destination(destination) }
+        return .sidebar(selection)
+    }
+
+    private var searchText: String { searchInput?.page == searchPage ? searchInput?.text ?? "" : "" }
+    private var search: PageSearch { PageSearch(searchText) }
+
+    @ViewBuilder
+    private var pageSearchField: some View {
+        if let searchPage {
+            let title = switch searchPage {
+            case .sidebar: libraryPageTitle
+            case .destination(let destination): destination.navigationTitle
+            case .queue: "Queue"
             }
+            PageSearchField(text: Binding(get: { searchText }, set: { searchInput = (searchPage, $0) }),
+                            prompt: "Search \(title)", focusRequest: searchFocusRequest) {
+                searchFocusRequest = nil
+                app.contentFocusRequests += 1
+            }
+            .frame(width: 220, height: 24)
+            .help("Search \(title) (\(AppAction.find.keys(in: app)))")
         }
-        .padding(.horizontal, Theme.Spacing.s)
-        .frame(width: 264, height: Theme.Control.compact)
-        .fieldSurface(Theme.Palette.field, focused: searchFocused)
-        .disabled(app.library == nil)
-        .onExitCommand {
-            updateLibrarySearch("")
-            focusLibraryContent()
-        }
-    }
-
-    private func focusLibraryContent() {
-        searchFocused = false
-        NSApp.keyWindow?.makeFirstResponder(nil)
-        app.contentFocusRequests += 1
     }
 
     private func selectLibraryPage(_ item: SidebarItem) {
-        updateLibrarySearch("")
+        app.libraryPath = []
         app.fullView = nil
         selection = item
-    }
-
-    private func updateLibrarySearch(_ text: String) {
-        app.libraryPath = []
-        app.searchText = text
     }
 
     @ViewBuilder
@@ -244,8 +194,11 @@ struct MainWindow: View {
             // Album and artist pages open over the page showing, with Back to return.
             NavigationStack(path: $app.libraryPath) {
                 page(library)
+                    .environment(\.pageSearch, app.libraryPath.isEmpty ? search : PageSearch())
                     .navigationDestination(for: LibraryDestination.self) { destination in
                         LibraryDestinationView(app: app, library: library, destination: destination)
+                            .environment(\.pageSearch, app.libraryPath.last == destination ? search : PageSearch())
+                            .navigationBarBackButtonHidden()
                     }
             }
             .transaction(value: selection) {
@@ -264,28 +217,23 @@ struct MainWindow: View {
 
     @ViewBuilder
     private func page(_ library: Library) -> some View {
-        if app.isSearching {
-            SearchResultsView(app: app, library: library,
-                              query: app.searchText.trimmingCharacters(in: .whitespacesAndNewlines))
-        } else {
-            switch selection {
-            case .home:
-                HomeView(app: app, library: library)
-            case .songs:
-                TrackListView(app: app, library: library, scope: .all, title: "Songs")
-            case .artists:
-                ArtistsView(app: app, library: library)
-            case .albums:
-                AlbumsView(app: app, library: library)
-            case .stats:
-                StatsView(app: app, library: library)
-            case .duplicates:
-                DuplicatesView(app: app, library: library)
-            case .playlist(let id):
-                TrackListView(app: app, library: library, scope: .playlist(id),
-                              title: app.playlists.first { $0.id == id }?.name ?? selection.title)
-                    .id(id)
-            }
+        switch selection {
+        case .home:
+            HomeView(app: app, library: library)
+        case .songs:
+            TrackListView(app: app, library: library, scope: .all, title: "Songs")
+        case .artists:
+            ArtistsView(app: app, library: library, showsSidebar: $showsSidebar)
+        case .albums:
+            AlbumsView(app: app, library: library, showsSidebar: $showsSidebar) { pageSearchField }
+        case .stats:
+            StatsView(app: app, library: library) { pageSearchField }
+        case .duplicates:
+            DuplicatesView(app: app, library: library, showsSidebar: $showsSidebar) { pageSearchField }
+        case .playlist(let id):
+            TrackListView(app: app, library: library, scope: .playlist(id),
+                          title: app.playlists.first { $0.id == id }?.name ?? selection.title)
+                .id(id)
         }
     }
 

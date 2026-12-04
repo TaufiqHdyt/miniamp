@@ -2,24 +2,25 @@ import Charts
 import MiniAmpKit
 import SwiftUI
 
+private enum ListeningPeriod: Hashable {
+    case allTime
+    case year(Int)
+    var year: Int? { if case .year(let y) = self { y } else { nil } }
+}
+
 /// Listening stats from the play history: a year's recap, or all time.
-struct StatsView: View {
+struct StatsView<SearchField: View>: View {
     let app: AppState
     let library: Library
+    @ViewBuilder let searchField: () -> SearchField
 
-    enum Period: Hashable {
-        case allTime
-        case year(Int)
-        var year: Int? { if case .year(let y) = self { y } else { nil } }
-    }
-
-    @State private var period = Period.year(Calendar.current.component(.year, from: Date()))
+    @State private var period = ListeningPeriod.year(Calendar.current.component(.year, from: Date()))
     @State private var years: [Int] = []
     @State private var stats: ListeningStats?
     @State private var error: String?
 
     private struct LoadKey: Equatable {
-        var period: Period
+        var period: ListeningPeriod
         /// Plays are recorded as tracks play, and tracks come and go with the library.
         var trackStarts: Int
         var revision: Int
@@ -29,7 +30,16 @@ struct StatsView: View {
     var body: some View {
         content
             .navigationTitle("Listening Stats")
-            .pageSummary { PeriodControl(period: $period, years: yearChoices) }
+            .toolbar {
+                if app.libraryPath.isEmpty {
+                    TrailingToolbarItem {
+                        HStack(spacing: Theme.Spacing.m) {
+                            PeriodControl(period: $period, years: yearChoices)
+                            searchField()
+                        }
+                    }
+                }
+            }
         .task(id: LoadKey(period: period, trackStarts: app.player.trackStarts, revision: library.revision,
                           playHistoryRevision: app.playHistoryRevision)) {
             await load()
@@ -91,7 +101,7 @@ struct StatsView: View {
 /// The year shown, stepped through with the arrows (older on the left), or chosen from the
 /// menu between them, which also has All Time.
 private struct PeriodControl: View {
-    @Binding var period: StatsView.Period
+    @Binding var period: ListeningPeriod
     /// Newest first.
     let years: [Int]
 
@@ -103,9 +113,9 @@ private struct PeriodControl: View {
                 .help(index.flatMap { years.indices.contains($0 + 1) ? "Show \(String(years[$0 + 1]))" : nil } ?? "Previous year")
             Menu {
                 Picker("Period", selection: $period) {
-                    Text("All Time").tag(StatsView.Period.allTime)
+                    Text("All Time").tag(ListeningPeriod.allTime)
                     Divider()
-                    ForEach(years, id: \.self) { Text(String($0)).tag(StatsView.Period.year($0)) }
+                    ForEach(years, id: \.self) { Text(String($0)).tag(ListeningPeriod.year($0)) }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
@@ -132,27 +142,34 @@ private struct StatsContent: View {
     let app: AppState
     let library: Library
     let stats: ListeningStats
+    @Environment(\.pageSearch) private var search
     @State private var width: CGFloat = 0
 
     var body: some View {
+        let tracks = search.isActive ? stats.topTracks.filter { search.matches($0.item) } : stats.topTracks
+        let albums = search.isActive ? stats.topAlbums.filter { search.matches($0.item.title, $0.item.artist) } : stats.topAlbums
+        let artists = search.isActive ? stats.topArtists.filter { search.matches($0.item) } : stats.topArtists
+        let genres = search.isActive ? stats.topGenres.filter { search.matches($0.item) } : stats.topGenres
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            headline
-            tiles
-            ChartSection(title: stats.year == nil ? "Listening by year" : "Listening by month") {
-                TimelineChart(stats: stats)
+            if !search.isActive {
+                headline
+                tiles
+                ChartSection(title: stats.year == nil ? "Listening by year" : "Listening by month") {
+                    TimelineChart(stats: stats)
+                }
+                pairedSections {
+                    ChartSection(title: "Time of day") { HourChart(byHour: stats.byHour) }
+                    ChartSection(title: "Day of the week") { WeekdayChart(byWeekday: stats.byWeekday) }
+                }
             }
-            pairedSections {
-                ChartSection(title: "Time of day") { HourChart(byHour: stats.byHour) }
-                ChartSection(title: "Day of the week") { WeekdayChart(byWeekday: stats.byWeekday) }
-            }
-            if !stats.topTracks.isEmpty {
-                Shelf(title: "Top songs", contents: stats.topTracks.map { AnyHashable($0.item.id) }, horizontalInset: 0) {
-                    ForEach(stats.topTracks, id: \.item.id) { entry in
+            if !tracks.isEmpty {
+                Shelf(title: "Top songs", contents: tracks.map { AnyHashable($0.item.id) }, horizontalInset: 0) {
+                    ForEach(tracks, id: \.item.id) { entry in
                         let card = rankCard(entry.item.track.title, subtitle: entry.item.artistName,
                                             artworkKey: entry.item.track.artworkKey, plays: entry.plays, listened: entry.listened)
                         if let id = entry.item.track.id, id > 0 {
                             Button {
-                                let playable = stats.topTracks.map(\.item).filter { ($0.track.id ?? 0) > 0 }
+                                let playable = tracks.map(\.item).filter { ($0.track.id ?? 0) > 0 }
                                 app.play(playable, from: entry.item.id)
                             } label: { card }
                             .buttonStyle(.plain)
@@ -163,9 +180,9 @@ private struct StatsContent: View {
                     }
                 }
             }
-            if !stats.topAlbums.isEmpty {
-                Shelf(title: "Top albums", contents: stats.topAlbums.map { AnyHashable($0.item.id) }, horizontalInset: 0) {
-                    ForEach(stats.topAlbums, id: \.item.id) { entry in
+            if !albums.isEmpty {
+                Shelf(title: "Top albums", contents: albums.map { AnyHashable($0.item.id) }, horizontalInset: 0) {
+                    ForEach(albums, id: \.item.id) { entry in
                         let card = rankCard(entry.item.title, subtitle: entry.item.artist,
                                             artworkKey: entry.item.artworkKey, plays: entry.plays, listened: entry.listened)
                         if entry.item.isInLibrary {
@@ -177,15 +194,18 @@ private struct StatsContent: View {
                     }
                 }
             }
-            if !stats.topArtists.isEmpty || !stats.topGenres.isEmpty {
+            if !artists.isEmpty || !genres.isEmpty {
                 pairedSections {
-                    if !stats.topArtists.isEmpty {
-                        RankedPlayList(title: "Top artists", entries: stats.topArtists)
+                    if !artists.isEmpty {
+                        RankedPlayList(title: "Top artists", entries: artists)
                     }
-                    if !stats.topGenres.isEmpty {
-                        RankedPlayList(title: "Top genres", entries: stats.topGenres)
+                    if !genres.isEmpty {
+                        RankedPlayList(title: "Top genres", entries: genres)
                     }
                 }
+            }
+            if search.isActive && tracks.isEmpty && albums.isEmpty && artists.isEmpty && genres.isEmpty {
+                ContentUnavailableView.search(text: search.query)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

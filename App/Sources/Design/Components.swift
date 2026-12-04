@@ -49,6 +49,20 @@ extension ToolbarContent {
     }
 }
 
+struct TrailingToolbarItem<Content: View>: ToolbarContent {
+    @ViewBuilder let content: () -> Content
+
+    var body: some ToolbarContent {
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.flexible, placement: .automatic)
+            ToolbarItem(placement: .automatic, content: content)
+                .withoutSharedBackground()
+        } else {
+            ToolbarItem(placement: .primaryAction, content: content)
+        }
+    }
+}
+
 /// Keeps the name, count, and filters in view while the collection scrolls.
 struct CollectionHeader<Controls: View>: View {
     let title: String

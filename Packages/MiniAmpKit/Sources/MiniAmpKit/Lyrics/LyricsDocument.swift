@@ -44,7 +44,7 @@ public struct LyricsDocument: Sendable, Equatable {
     public var text: String {
         lines.map { line in
             if line.isHeader { return line.body }
-            let times = line.writtenTimes ?? line.times.map { "[\(Self.format($0))]" }.joined()
+            let times = line.writtenTimes ?? line.times.map { "[\(Self.timestamp($0))]" }.joined()
             return times + line.body
         }.joined(separator: "\n")
     }
@@ -64,8 +64,12 @@ public struct LyricsDocument: Sendable, Equatable {
         guard lines.indices.contains(index), !lines[index].isHeader else { return }
         let old = lines[index].times.first
         lines[index].times = time.map { [max($0, .zero)] } ?? []
-        lines[index].writtenTimes = nil
-        if let old, let time { lines[index].body = Self.shiftingWordTimes(lines[index].body, by: time - old) }
+        if let old {
+            lines[index].writtenTimes = nil
+            if let time { lines[index].body = Self.shiftingWordTimes(lines[index].body, by: time - old) }
+        } else {
+            lines[index].writtenTimes = lines[index].times.first.map { "[\(Self.format($0))]" }
+        }
     }
 
     /// Moves a line's times (all of them, for a repeated line) and its word times.
@@ -94,6 +98,13 @@ public struct LyricsDocument: Sendable, Equatable {
     public static func format(_ time: Duration) -> String {
         let hundredths = (max(time.wholeMilliseconds, 0) + 5) / 10
         return String(format: "%02d:%02d.%02d", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
+    }
+
+    /// Preserve millisecond precision where the source has finer timing than hundredths.
+    static func timestamp(_ time: Duration) -> String {
+        let milliseconds = max(time.wholeMilliseconds, 0)
+        guard milliseconds % 10 != 0 else { return format(time) }
+        return String(format: "%02d:%02d.%03d", milliseconds / 60000, milliseconds / 1000 % 60, milliseconds % 1000)
     }
 
     private static func line(_ raw: Substring) -> Line {
@@ -125,7 +136,7 @@ public struct LyricsDocument: Sendable, Equatable {
         while let open = rest.firstIndex(of: "<") {
             out += rest[..<open]
             if let close = rest[open...].firstIndex(of: ">"), let time = Lyrics.time(rest[rest.index(after: open)..<close]) {
-                out += "<\(format(time + delta))>"
+                out += "<\(timestamp(time + delta))>"
                 rest = rest[rest.index(after: close)...]
             } else {
                 out += "<"
@@ -138,14 +149,16 @@ public struct LyricsDocument: Sendable, Equatable {
 
 extension Lyrics {
     /// The lyrics written as LRC (times, voices, and word times kept), for editing lyrics that
-    /// came without a text of their own (from LRCLIB). Header tags aren't written.
+    /// came without a text of their own. Vocalist names are kept in voice headers.
     public var lrc: String {
-        lines.map { line in
+        let names = voiceNames.sorted { $0.key < $1.key }.map { "[v\($0.key):\($0.value)]" }
+        let body = lines.map { line in
             let voice = line.voice.map { "v\($0): " } ?? ""
             let words = line.words.isEmpty ? line.text
-                : line.words.map { "<\(LyricsDocument.format($0.time))>\($0.text)" }.joined()
+                : line.words.map { "<\(LyricsDocument.timestamp($0.time))>\($0.text)" }.joined()
             guard let time = line.time else { return voice + words }
-            return "[\(LyricsDocument.format(time))]" + voice + words
-        }.joined(separator: "\n")
+            return "[\(LyricsDocument.timestamp(time))]" + voice + words
+        }
+        return (names + body).joined(separator: "\n")
     }
 }

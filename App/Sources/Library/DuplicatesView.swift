@@ -2,26 +2,34 @@ import AppKit
 import MiniAmpKit
 import SwiftUI
 
+private enum DuplicateMatchMode: String {
+    case tags, sound
+}
+
 /// Likely duplicates for review, found one of two ways: by tags (same title and artist, about
 /// the same length) or by sound (matching Chromaprint fingerprints, whatever the tags say).
 /// Each group's best copy (see `Duplicates.isBetter`) is marked Keep.
-struct DuplicatesView: View {
+struct DuplicatesView<SearchField: View>: View {
     let app: AppState
     let library: Library
+    @Binding var showsSidebar: Bool
+    @ViewBuilder let searchField: () -> SearchField
+    @Environment(\.pageSearch) private var search
 
-    enum Mode: String {
-        case tags, sound
-    }
-
-    @AppStorage("duplicatesMode") private var mode = Mode.tags
+    @AppStorage("duplicatesMode") private var mode = DuplicateMatchMode.tags
     @State private var groups: [DuplicateGroup]?
     /// Local tracks with no current fingerprint (sound mode).
     @State private var unfingerprinted = 0
     @State private var trashing: Trashing?
 
+    private var shownGroups: [DuplicateGroup]? {
+        guard search.isActive else { return groups }
+        return groups?.filter { group in group.entries.contains { search.matches($0.info) } }
+    }
+
     private struct LoadKey: Equatable {
         var revision: Int
-        var mode: Mode
+        var mode: DuplicateMatchMode
         var fingerprinting: Bool
     }
 
@@ -33,20 +41,33 @@ struct DuplicatesView: View {
     }
 
     var body: some View {
+        let count = shownGroups?.count
         VStack(spacing: 0) {
             if mode == .sound { fingerprintBar }
             content
         }
         .navigationTitle("Duplicates")
-        .pageSummary(groups.map { $0.isEmpty ? "" : "\($0.count.formatted()) group\($0.count == 1 ? "" : "s")" } ?? "") {
-                Picker("Find", selection: $mode) {
-                    Text("By Tags").tag(Mode.tags)
-                    Text("By Sound").tag(Mode.sound)
+        .toolbar {
+            if app.libraryPath.isEmpty {
+                ToolbarItem(placement: .navigation) {
+                    LibraryToolbarNavigation(title: "Duplicates", count: count.map { $0 == 1 ? "1 group" : "\($0.formatted()) groups" },
+                                             showsSidebar: $showsSidebar)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help("By tags: same title, artist, and length. By sound: the same audio, whatever the tags say.")
+                .withoutSharedBackground()
+                TrailingToolbarItem {
+                    HStack(spacing: Theme.Spacing.m) {
+                        Picker("Find", selection: $mode) {
+                            Text("By Tags").tag(DuplicateMatchMode.tags)
+                            Text("By Sound").tag(DuplicateMatchMode.sound)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                        .help("By tags: same title, artist, and length. By sound: the same audio, whatever the tags say.")
+                        searchField()
+                    }
+                }
+            }
         }
         .task(id: LoadKey(revision: library.revision, mode: mode, fingerprinting: library.fingerprintProgress != nil)) {
             await reload()
@@ -94,7 +115,7 @@ struct DuplicatesView: View {
     @ViewBuilder
     private var content: some View {
         Group {
-            if let groups, !groups.isEmpty {
+            if let groups = shownGroups, !groups.isEmpty {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
                         ForEach(groups) { group in
@@ -103,6 +124,8 @@ struct DuplicatesView: View {
                     }
                     .padding(Theme.Spacing.page)
                 }
+            } else if groups != nil && search.isActive {
+                ContentUnavailableView.search(text: search.query)
             } else if groups != nil {
                 ContentUnavailableView("No Duplicates", systemImage: "checkmark.circle",
                                        description: Text(mode == .tags

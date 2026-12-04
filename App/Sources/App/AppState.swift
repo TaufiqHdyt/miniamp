@@ -22,10 +22,6 @@ final class AppState {
     var addingFolder = false
     var error: String?
     var playHistoryRevision = 0
-    /// The toolbar search. While it has text, the window shows results instead of the sidebar's choice.
-    var searchText = ""
-    /// Bumped by Edit › Find to move focus to the search field.
-    var searchFocusRequests = 0
 
     /// Whether the main window is on screen: the position is only updated while it shows.
     var mainWindowVisible = true { didSet { player.updatesPosition = mainWindowVisible } }
@@ -35,6 +31,7 @@ final class AppState {
     var equalizerRequests = 0
     var settingsRequests = 0
     var contentFocusRequests = 0
+    var pageSearchRequests = 0
     @ObservationIgnored private var handledContentFocusRequests = 0
 
     func claimContentFocus() -> Bool {
@@ -122,7 +119,6 @@ final class AppState {
     /// What to tint with now, if anything.
     var tint: Color? { tintsWithArtwork ? artworkTint?.color : nil }
 
-    var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// An offloaded track that was double-clicked: it plays, with the list it was in, once it's downloaded.
     private(set) var waitingToPlay: (id: TrackInfo.ID, list: [TrackInfo])?
     /// The library's playlists, by name; kept current by the window (see `reloadPlaylists`).

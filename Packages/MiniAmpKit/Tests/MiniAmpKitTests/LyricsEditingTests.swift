@@ -61,6 +61,50 @@ import Testing
         #expect(Lyrics(lrc: lyrics.lrc) == lyrics)
         #expect(lyrics.lrc.hasPrefix("[00:01.00]v1: One\n[00:02.50]v2: <00:02.50>Two <00:03.00>words"))
     }
+
+    @Test func namedVoicesRoundTripWithMillisecondTiming() {
+        let text = """
+            [v1:Mina]
+            [v2:Aria]
+            [v3:Jules]
+            [00:01.005]v1: <00:01.005>Hold <00:01.527>on
+            [00:02.00]<00:02.00>v2: <00:02.035>Stay
+            [00:03.00]v3: Together
+            """
+        let lyrics = Lyrics(lrc: text)
+        #expect(lyrics.voiceNames == [1: "Mina", 2: "Aria", 3: "Jules"])
+        #expect(lyrics.lines.map(\.voice) == [1, 2, 3])
+        #expect(lyrics.lines.map(\.text) == ["Hold on", "Stay", "Together"])
+        #expect(lyrics.lines[1].words.map(\.time) == [.milliseconds(2035)])
+        #expect(Lyrics(lrc: lyrics.lrc) == lyrics)
+
+        var document = LyricsDocument(text)
+        #expect(document.lines.prefix(3).map(\.isHeader) == [true, true, true])
+        document.shift(line: 3, by: .milliseconds(10))
+        let shifted = Lyrics(lrc: document.text)
+        #expect(shifted.voiceNames == lyrics.voiceNames)
+        #expect(shifted.lines[0].time == .milliseconds(1015))
+        #expect(shifted.lines[0].words.map(\.time) == [.milliseconds(1015), .milliseconds(1537)])
+    }
+
+    @Test func simultaneousVoicesAdvanceTheirOwnWords() {
+        let lyrics = Lyrics(lrc: """
+            [00:01.00]v1: <00:01.00>First <00:01.30>voice
+            [00:01.00]v2: <00:01.10>Second <00:01.60>voice
+            [00:01.00]v3: <00:01.20>Third <00:01.70>voice
+            [00:02.00]v2: Next line
+            """)
+        let initial = lyrics.position(at: .seconds(1))
+        #expect(initial.firstActiveLine == 0)
+        #expect(initial.isActive(0) && initial.isActive(1) && initial.isActive(2))
+        #expect(initial.word(in: 0) == 0 && initial.word(in: 1) == nil)
+        #expect(lyrics.nextChange(after: .seconds(1)) == .milliseconds(1100))
+
+        let later = lyrics.position(at: .milliseconds(1320))
+        #expect(later.word(in: 0) == 1 && later.word(in: 1) == 0 && later.word(in: 2) == 0)
+        #expect(lyrics.nextChange(after: .milliseconds(1320)) == .milliseconds(1600))
+        #expect(lyrics.position(at: .seconds(2)) == LyricsPosition(line: 3))
+    }
 }
 
 /// Issue #51: the editor's line-by-line LRC.

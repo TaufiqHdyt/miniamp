@@ -47,12 +47,12 @@ enum SidebarItem: Hashable, RawRepresentable {
 
 struct Sidebar: View {
     let app: AppState
-    @Binding var selection: SidebarItem
+    @Binding var selection: SidebarItem?
     @State private var deleting: PlaylistSummary?
     private var library: Library? { app.library }
 
     var body: some View {
-        List(selection: Binding(get: { selection }, set: { if let new = $0 { selection = new } })) {
+        List(selection: $selection) {
             Section("Library") {
                 Label(SidebarItem.songs.title, systemImage: "music.note").tag(SidebarItem.songs)
                 Label(SidebarItem.albums.title, systemImage: "square.stack").tag(SidebarItem.albums)

@@ -8,17 +8,21 @@ struct TrackListView: View {
     let library: Library
     let scope: TrackScope
     let title: String
+    @Environment(\.pageSearch) private var search
     @State private var rows = TrackRows()
     private var tracks: [TrackInfo] { rows.tracks }
-    @State private var loaded = false
+    @State private var failure: (query: TrackQuery, message: String)?
     /// What `rows` shows, and when it was read: library changes reload at most once a second.
-    @State private var shown: (scope: TrackScope, sort: TrackSort)?
+    @State private var shown: TrackQuery?
     @State private var lastLoad: ContinuousClock.Instant?
     /// Sort per kind of list ("songs", "artist", …), so an album keeps album order while Songs is by title.
     @SceneStorage("trackSorts") private var savedSorts = ""
 
     private var playlist: Int64? { if case .playlist(let id) = scope { id } else { nil } }
     private var inPlaylist: Bool { playlist != nil }
+    private var query: TrackQuery { TrackQuery(scope: scope, sort: sort, text: search.query) }
+    private var matchesSearch: Bool { shown?.text == search.query }
+    private static let emptyRows = TrackRows()
 
     private var sortKey: String {
         switch scope {
@@ -43,22 +47,30 @@ struct TrackListView: View {
             if case .all = scope {
                 table
             } else {
-                table.pageSummary(loaded ? CountFormat.songs(tracks.count) : "")
+                table.pageSummary(matchesSearch ? CountFormat.songs(tracks.count) : "")
             }
         }
         .navigationTitle(title)
-        .task(id: TrackQuery(scope: scope, sort: sort, revision: library.revision)) {
-            await load()
+        .task(id: LoadKey(query: query, revision: library.revision)) {
+            await load(query)
         }
         .task { await cycleSortsIfAsked() }
     }
 
     private var table: some View {
-        TrackTable(app: app, rows: rows, playlist: playlist,
-                   sort: Binding(get: { sort }, set: { sort = $0 }))
+        TrackTable(app: app, rows: matchesSearch ? rows : Self.emptyRows, playlist: playlist,
+                   sort: Binding(get: { sort }, set: { sort = $0 }),
+                   allowsReordering: matchesSearch && !search.isActive)
             .overlay {
-                if loaded && tracks.isEmpty {
-                    if library.folders.isEmpty {
+                if let failure, failure.query == query {
+                    ContentUnavailableView("Couldn't Load Songs", systemImage: "exclamationmark.triangle",
+                                           description: Text(failure.message))
+                } else if search.isActive && !matchesSearch {
+                    ProgressView().controlSize(.small)
+                } else if matchesSearch && tracks.isEmpty {
+                    if search.isActive {
+                        ContentUnavailableView.search(text: search.query)
+                    } else if library.folders.isEmpty {
                         ContentUnavailableView {
                             Label("No Music Yet", systemImage: "music.note")
                         } actions: {
@@ -86,98 +98,28 @@ struct TrackListView: View {
         }
     }
 
-    private func load() async {
-        let scope = scope, sort = sort
+    private func load(_ query: TrackQuery) async {
         // A scan commits a batch every fraction of a second. Waiting for a pause would leave
         // the list empty until the scan ends, so reload at most once a second instead. A new
         // scope or sort loads at once.
-        if let shown, shown.scope == scope, shown.sort == sort, let lastLoad {
+        if shown == query, let lastLoad {
             try? await Task.sleep(until: lastLoad + .seconds(1))
-            guard !Task.isCancelled else { return }
+        } else if !query.text.isEmpty {
+            try? await Task.sleep(for: .milliseconds(120))
         }
+        guard !Task.isCancelled else { return }
         lastLoad = .now
         do {
-            let found = try await library.tracks(in: scope, sort: sort)
-            // Keep the result even if another change came in meanwhile (it's fresh, and
-            // dropping it could starve the list during a scan), unless the question changed.
-            guard scope == self.scope, sort == self.sort else { return }
+            let found = try await library.tracks(in: query.scope, sort: query.sort, matching: query.text)
+            guard !Task.isCancelled else { return }
             let measured = MainThreadWatchdog.measure("show \(found.count) songs")
             if found != rows.tracks { rows = TrackRows(found) }
-            shown = (scope, sort)
-            loaded = true
+            shown = query
+            failure = nil
             measured()
         } catch {
-            app.error = "\(error)"
+            if !Task.isCancelled { failure = (query, error.localizedDescription) }
         }
-    }
-}
-
-/// Library search results: best matches first until a header is clicked.
-struct SearchResultsView: View {
-    let app: AppState
-    let library: Library
-    let query: String
-    @State private var rows = TrackRows()
-    private var results: [TrackInfo] { rows.tracks }
-    @State private var sort = TrackSort(.relevance)
-    @State private var displayedQuery: String?
-    @State private var failure: (query: String, message: String)?
-    private var matchesQuery: Bool { displayedQuery == query }
-    private var showsResults: Bool { matchesQuery && !results.isEmpty }
-
-    static let limit = 1000
-    @MainActor private static let emptyRows = TrackRows()
-
-    var body: some View {
-        TrackTable(app: app, rows: matchesQuery ? rows : Self.emptyRows, sort: $sort, acceptsRequestedFocus: showsResults)
-            .opacity(showsResults ? 1 : 0)
-            .allowsHitTesting(showsResults)
-            .accessibilityHidden(!showsResults)
-            .overlay {
-                if let failure, failure.query == query {
-                    ContentUnavailableView("Couldn't Search the Library", systemImage: "magnifyingglass",
-                                           description: Text(failure.message))
-                } else if !matchesQuery {
-                    ProgressView("Searching library…").controlSize(.small)
-                } else if results.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                }
-            }
-            .navigationTitle("Search Results")
-            .pageSummary("Results for “\(query)”") {
-                if showsResults {
-                    Text(resultCount)
-                        .font(Theme.Typography.timecode)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-            }
-            .task(id: SearchQuery(text: query, sort: sort, revision: library.revision)) {
-                failure = nil
-                do {
-                    try await Task.sleep(for: .milliseconds(120))
-                    let found = try await library.search(query, sort: sort, limit: Self.limit)
-                    guard !Task.isCancelled else { return }
-                    if found != rows.tracks { rows = TrackRows(found) }
-                    displayedQuery = query
-                } catch is CancellationError {
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    displayedQuery = nil
-                    failure = (query, error.localizedDescription)
-                }
-            }
-    }
-
-    private var resultCount: String {
-        let count = CountFormat.songs(results.count)
-        return results.count == Self.limit ? "First \(count)" : count
-    }
-
-    private struct SearchQuery: Equatable {
-        var text: String
-        var sort: TrackSort
-        var revision: Int
     }
 }
 
@@ -193,6 +135,11 @@ final class TrackRows {
 private struct TrackQuery: Equatable {
     var scope: TrackScope
     var sort: TrackSort
+    var text: String
+}
+
+private struct LoadKey: Equatable {
+    var query: TrackQuery
     var revision: Int
 }
 
