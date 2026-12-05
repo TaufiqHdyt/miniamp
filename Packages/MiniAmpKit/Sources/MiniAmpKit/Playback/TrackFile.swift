@@ -1,8 +1,25 @@
+import AudioToolbox
 import AVFoundation
 
 /// A track opened for playback: a file AVAudioFile decodes, or a DSD file sent as DoP or
 /// converted to PCM.
 final class TrackFile {
+    private struct OpenError: CustomNSError, CustomStringConvertible {
+        static let errorDomain = "com.apple.coreaudio.avfaudio"
+
+        let filename: String
+        let underlyingError: NSError
+
+        var description: String {
+            "Couldn’t open “\(filename)” for playback. Check that the file is available on this Mac and contains audio."
+        }
+
+        var errorCode: Int { underlyingError.code }
+        var errorUserInfo: [String: Any] {
+            [NSLocalizedDescriptionKey: description, NSUnderlyingErrorKey: underlyingError]
+        }
+    }
+
     enum Kind: Sendable, Equatable {
         case pcm
         /// DSD packed into PCM frames for the DAC (see DSDDecoder). Must reach it bit for bit.
@@ -45,7 +62,12 @@ final class TrackFile {
             let file = try DSDFile(url: url)
             return try TrackFile(dsd: file, mode: dsdMode(file))
         }
-        return TrackFile(try AVAudioFile(forReading: url))
+        do {
+            return TrackFile(try AVAudioFile(forReading: url))
+        } catch let error as NSError where error.domain == OpenError.errorDomain
+            && error.code == Int(kAudioFileUnspecifiedError) {
+            throw OpenError(filename: url.lastPathComponent, underlyingError: error)
+        }
     }
 
     var sampleRate: Double { processingFormat.sampleRate }

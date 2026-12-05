@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import Foundation
 import Testing
@@ -46,5 +47,24 @@ import Testing
         #expect(try TestAudio.decodeAll(url).frameLength > 0)
         #expect(TagReader.read(url)?.bitsPerSample == nil)
         #expect(TagReader.read(url)?.codec == "MP3")
+    }
+
+    @Test func namesTheTrackWhenCoreAudioCannotOpenIt() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "empty.wav")
+        try Data().write(to: url)
+
+        do {
+            _ = try TrackFile.open(url)
+            Issue.record("Expected opening an empty WAV to fail")
+        } catch {
+            #expect(String(describing: error).contains(url.lastPathComponent))
+            #expect(error.localizedDescription.contains(url.lastPathComponent))
+            let details = error as NSError
+            #expect(details.code == Int(kAudioFileUnspecifiedError))
+            #expect(details.userInfo[NSUnderlyingErrorKey] is NSError)
+        }
     }
 }
