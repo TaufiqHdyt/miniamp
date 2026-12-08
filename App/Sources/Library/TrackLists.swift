@@ -20,6 +20,7 @@ struct TrackListView: View {
 
     private var playlist: Int64? { if case .playlist(let id) = scope { id } else { nil } }
     private var inPlaylist: Bool { playlist != nil }
+    private var isSongsPage: Bool { if case .all = scope { true } else { false } }
     private var query: TrackQuery { TrackQuery(scope: scope, sort: sort, text: search.query) }
     private var matchesSearch: Bool { shown?.text == search.query }
     private static let emptyRows = TrackRows()
@@ -44,7 +45,7 @@ struct TrackListView: View {
 
     var body: some View {
         Group {
-            if case .all = scope {
+            if isSongsPage {
                 table
             } else {
                 table.pageSummary(matchesSearch ? CountFormat.songs(tracks.count) : "")
@@ -60,7 +61,7 @@ struct TrackListView: View {
     private var table: some View {
         TrackTable(app: app, rows: matchesSearch ? rows : Self.emptyRows, playlist: playlist,
                    sort: Binding(get: { sort }, set: { sort = $0 }),
-                   allowsReordering: matchesSearch && !search.isActive)
+                   allowsReordering: matchesSearch && !search.isActive, centersNowPlaying: isSongsPage)
             .overlay {
                 if let failure, failure.query == query {
                     ContentUnavailableView("Couldn't Load Songs", systemImage: "exclamationmark.triangle",

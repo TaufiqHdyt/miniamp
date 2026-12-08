@@ -23,6 +23,7 @@ struct TrackTable: NSViewRepresentable {
     @Binding var sort: TrackSort
     var acceptsRequestedFocus = true
     var allowsReordering = true
+    var centersNowPlaying = false
 
     var inPlaylist: Bool { playlist != nil }
 
@@ -131,6 +132,7 @@ struct TrackTable: NSViewRepresentable {
         private var positions: [TrackInfo.ID: Int] = [:]
         private var rows: TrackRows?
         private var playing: String?
+        private var needsPlayingCenter = false
         private var isPlaying = false
         private var waiting: Set<TrackInfo.ID> = []
         private var settingSort = false
@@ -149,10 +151,13 @@ struct TrackTable: NSViewRepresentable {
         static let rowType = NSPasteboard.PasteboardType("dev.miniamp.playlist-items")
 
         func update(_ config: TrackTable, playing: String?, isPlaying: Bool, waiting: Set<TrackInfo.ID>) {
+            let playingChanged = playing != self.playing || config.centersNowPlaying != self.config?.centersNowPlaying
             self.config = config
             guard let table else { return }
 
-            if config.rows !== rows {
+            let rowsChanged = config.rows !== rows
+            if playingChanged { needsPlayingCenter = config.centersNowPlaying && playing != nil }
+            if rowsChanged {
                 rows = config.rows
                 let selected = Set(table.selectedRowIndexes.map { tracks[$0].id })
                 tracks = config.rows.tracks
@@ -192,6 +197,22 @@ struct TrackTable: NSViewRepresentable {
                 table.sortDescriptors = descriptors
                 settingSort = false
             }
+
+            if needsPlayingCenter, playingChanged || rowsChanged {
+                Task { @MainActor [weak self] in self?.centerNowPlaying() }
+            }
+        }
+
+        private func centerNowPlaying() {
+            guard needsPlayingCenter, let table, let scroll = table.enclosingScrollView,
+                  let row = tracks.firstIndex(where: isCurrent) else { return }
+            let clip = scroll.contentView
+            var bounds = clip.bounds
+            let rowCenter = table.convert(NSPoint(x: 0, y: table.rect(ofRow: row).midY), to: clip)
+            bounds.origin.y = rowCenter.y - bounds.height / 2
+            clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+            scroll.reflectScrolledClipView(clip)
+            needsPlayingCenter = false
         }
 
         /// Shows new contents without reloadData, which throws away every row view and builds
