@@ -110,10 +110,10 @@ struct LyricsView: View {
         switch state {
         case .found(let found) where !found.lyrics.isInstrumental:
             let synced = found.lyrics.isSynced
-            let names = found.lyrics.voiceNames
+            let voices = LyricVoices(found.lyrics)
             ForEach(found.lyrics.lines) { line in
                 LyricLine(line: line, position: synced ? follower?.position ?? LyricsPosition() : nil,
-                          extras: extras(for: line), style: .full, voiceNames: names)
+                          extras: extras(for: line), style: .full, side: voices.side(for: line))
                     .id(line.id)
                     .contentShape(Rectangle())
                     .onTapGesture {
@@ -251,19 +251,20 @@ struct LyricsView: View {
             Label("Instrumental: \(providerName(found.source) ?? "the file") says this song has no words.", systemImage: "pianokeys")
                 .foregroundStyle(.secondary)
         case .found(let found):
-            let names = found.lyrics.voiceNames
+            let voices = LyricVoices(found.lyrics)
             if found.lyrics.isSynced, let follower {
                 ForEach(found.lyrics.lines) { line in
-                    LyricLine(line: line, position: follower.position, extras: extras(for: line), style: .pane, voiceNames: names)
+                    LyricLine(line: line, position: follower.position, extras: extras(for: line),
+                              style: .pane, side: voices.side(for: line))
                         .contentShape(Rectangle())
                         .onTapGesture { if let time = line.time { app.player.seek(to: follower.playbackTime(for: time)) } }
                         .contextMenu { shareMenuItem(from: line) }
                         .listRowSeparator(.hidden)
                 }
-            } else if found.lyrics.hasVoices || found.lyrics.lines.contains(where: { !extras(for: $0).isEmpty }) {
+            } else if voices.hasMultipleVoices || found.lyrics.lines.contains(where: { !extras(for: $0).isEmpty }) {
                 // A row per line, so each has its romanization or translation under it.
                 ForEach(found.lyrics.lines) { line in
-                    let side = VoiceSide(line, names: names)
+                    let side = voices.side(for: line)
                     VStack(alignment: side.alignment, spacing: Theme.Spacing.xxs) {
                         if let label = side.label { VocalistLabel(name: label) }
                         Text(verbatim: line.text.isEmpty ? " " : line.text)
@@ -414,14 +415,13 @@ private struct LyricLine: View {
     /// Romanization and translation, under the line.
     var extras: [String] = []
     var style: LyricsStyle
-    let voiceNames: [Int: String]
+    let side: VoiceSide
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let current = position?.isActive(line.id) ?? true
         let elapsed = position?.line.map { line.id < $0 } == true
         let color = lineColor(current: current, elapsed: elapsed)
-        let side = VoiceSide(line, names: voiceNames)
         VStack(alignment: side.alignment, spacing: style == .full ? Theme.Spacing.xs : Theme.Spacing.xxs) {
             if let label = side.label { VocalistLabel(name: label) }
             text(current: current, color: color).font(lineFont(current: current))
@@ -471,14 +471,33 @@ private struct LyricLine: View {
     }
 }
 
+/// The vocalist labels and alignment shared by playback and the editor preview.
+struct LyricVoices {
+    let hasMultipleVoices: Bool
+    private var labels: [Int: String] = [:]
+
+    init(_ lyrics: Lyrics) {
+        let sungLines = lyrics.lines.lazy.filter { !$0.text.isEmpty }
+        hasMultipleVoices = Set(sungLines.compactMap(\.voice)).count > 1
+        guard hasMultipleVoices else { return }
+
+        let names = lyrics.voiceNames
+        var previousVoice: Int?
+        for line in sungLines {
+            guard let voice = line.voice, voice != previousVoice else { continue }
+            labels[line.id] = names[voice] ?? String(localized: "Voice \(voice)")
+            previousVoice = voice
+        }
+    }
+
+    func side(for line: Lyrics.Line) -> VoiceSide {
+        VoiceSide(trailing: hasMultipleVoices && line.voice?.isMultiple(of: 2) == true, label: labels[line.id])
+    }
+}
+
 struct VoiceSide {
     let trailing: Bool
     let label: String?
-
-    init(_ line: Lyrics.Line, names: [Int: String]) {
-        trailing = line.voice.map { $0.isMultiple(of: 2) } ?? false
-        label = line.voice.map { names[$0] ?? String(localized: "Voice \($0)") }
-    }
 
     var alignment: HorizontalAlignment { trailing ? .trailing : .leading }
     var textAlignment: TextAlignment { trailing ? .trailing : .leading }

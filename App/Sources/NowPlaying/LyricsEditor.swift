@@ -95,13 +95,13 @@ struct LyricsEditor: View {
         }
     }
 
-    /// The lyrics as they'll show, with each vocalist identified.
+    /// The lyrics as they'll show during playback.
     private func preview(_ lyrics: Lyrics) -> some View {
-        let names = lyrics.voiceNames
+        let voices = LyricVoices(lyrics)
         return List {
             Section(lyrics.isSynced ? "As Shown" : "As Shown (Not Timed)") {
                 ForEach(lyrics.lines) { line in
-                    let side = VoiceSide(line, names: names)
+                    let side = voices.side(for: line)
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
                         if let time = line.time {
                             Text(LyricsDocument.format(time)).font(Theme.Typography.timecode).foregroundStyle(.secondary)
