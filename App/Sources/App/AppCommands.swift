@@ -1,3 +1,4 @@
+import AppKit
 import MiniAmpKit
 import SwiftUI
 
@@ -12,6 +13,19 @@ struct AppCommands: Commands {
     }
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About MiniAmp") {
+                if let url = Bundle.main.url(forResource: "BuildDate", withExtension: "txt"),
+                   let date = try? String(contentsOf: url, encoding: .utf8) {
+                    NSApp.orderFrontStandardAboutPanel(options: [
+                        .applicationVersion: date.trimmingCharacters(in: .whitespacesAndNewlines),
+                        .version: "",
+                    ])
+                } else {
+                    NSApp.orderFrontStandardAboutPanel(nil)
+                }
+            }
+        }
         CommandGroup(replacing: .newItem) {
             command(.newPlaylist)
             Divider()

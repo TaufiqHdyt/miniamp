@@ -38,6 +38,8 @@ If your active developer directory points to the Command Line Tools, select [Xco
 | `make project` | Regenerates `MiniAmp.xcodeproj` from `project.yml`   |
 | `make build`   | Builds the app from the command line                 |
 | `make release` | A Release build zipped to `build/release/miniamp-<version>-<arch>.zip`, plus a local `v<version>` tag if missing; nothing is pushed. Apple silicon by default (`ARCH=x86_64` or `ARCH=universal`) |
+| `make dmg` | Builds the Release app and packages it as `build/release/miniamp-<version>-<arch>.dmg` without tagging |
+| `make install` | Builds the Release app and installs it at `/Applications/miniamp.app`. Set `APPLICATIONS_DIR` to use another existing directory |
 | `make clean`   | Deletes the app's `build/` and the Kit's `.build` (`make clean build` builds from scratch) |
 | `make run`     | Builds, launches the app, and streams its trace logs here (`VERBOSE=1` adds system messages) |
 | `make test`    | Runs the `MiniAmpKit` tests (needs Xcode)            |

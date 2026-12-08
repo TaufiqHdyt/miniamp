@@ -24,6 +24,16 @@ targets:
     dependencies:
       - package: MiniAmpKit
       - target: miniampWidget
+    postBuildScripts:
+      - name: Record build date
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuildDate.txt
+        script: |
+          set -e
+          output="$SCRIPT_OUTPUT_FILE_0"
+          /bin/mkdir -p "$(dirname "$output")"
+          /bin/date '+%Y.%-m.%-d' > "$output"
     info:
       path: App/Info.plist
       properties:
