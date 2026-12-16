@@ -1,12 +1,43 @@
 import MiniAmpKit
 import SwiftUI
 
+private enum GridSize: String, CaseIterable {
+    case small, medium, large
+
+    var albumWidth: CGFloat {
+        switch self {
+        case .small: 118
+        case .medium: 154
+        case .large: 200
+        }
+    }
+}
+
+private struct GridSizeMenu: View {
+    @Binding var size: GridSize
+
+    var body: some View {
+        Menu {
+            Picker("Artwork Size", selection: $size) {
+                ForEach(GridSize.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("Artwork Size", systemImage: "square.grid.2x2")
+                .labelStyle(.iconOnly)
+        }
+        .help("Artwork size")
+        .accessibilityValue(size.rawValue.capitalized)
+    }
+}
+
 /// Every artist, shared credits split, as a grid of round covers. Clicking one opens their page.
 struct ArtistsView: View {
     let app: AppState
     let library: Library
     @Binding var showsSidebar: Bool
     @Environment(\.pageSearch) private var search
+    @AppStorage("artistGridSize") private var size: GridSize = .medium
     @SceneStorage("artistGridAnchor") private var anchor: String?
     @State private var artists: [ArtistSummary] = []
     @State private var loaded = false
@@ -15,7 +46,7 @@ struct ArtistsView: View {
     var body: some View {
         let shown = search.isActive ? artists.filter { search.matches($0.name) } : artists
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130, maximum: 180), spacing: Theme.Spacing.l)],
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: size.albumWidth - 24, maximum: size.albumWidth + 26), spacing: Theme.Spacing.l)],
                       spacing: Theme.Spacing.page) {
                 ForEach(shown) { artist in
                     NavigationLink(value: LibraryDestination.artist(artist.id, name: artist.name)) {
@@ -49,6 +80,7 @@ struct ArtistsView: View {
                                              showsSidebar: $showsSidebar)
                 }
                 .withoutSharedBackground()
+                TrailingToolbarItem { GridSizeMenu(size: $size) }
             }
         }
         .navigationTitle("Artists")
@@ -121,6 +153,7 @@ struct AlbumsView<SearchField: View>: View {
     var recentlyAdded = false
     @ViewBuilder let searchField: () -> SearchField
     @Environment(\.pageSearch) private var search
+    @AppStorage("albumGridSize") private var size: GridSize = .medium
     @SceneStorage("albumGridAnchor") private var albumAnchor: String?
     @SceneStorage("recentGridAnchor") private var recentAnchor: String?
     @State private var albums: [AlbumSummary] = []
@@ -147,7 +180,7 @@ struct AlbumsView<SearchField: View>: View {
     var body: some View {
         let shown = shown
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 154, maximum: 220), spacing: Theme.Spacing.l)],
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: size.albumWidth, maximum: size.albumWidth + 66), spacing: Theme.Spacing.l)],
                       spacing: Theme.Spacing.xl) {
                 ForEach(shown) { album in
                     AlbumLink(app: app, library: library, album: album, width: nil)
@@ -179,6 +212,7 @@ struct AlbumsView<SearchField: View>: View {
                 .withoutSharedBackground()
                 TrailingToolbarItem {
                     HStack(spacing: Theme.Spacing.m) {
+                        GridSizeMenu(size: $size)
                         yearFilter
                         sortMenu
                         searchField()
