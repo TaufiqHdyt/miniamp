@@ -54,14 +54,10 @@ struct Sidebar: View {
     var body: some View {
         List(selection: $selection) {
             Section("Library") {
+                Label(SidebarItem.home.title, systemImage: "house").tag(SidebarItem.home)
                 Label(SidebarItem.songs.title, systemImage: "music.note").tag(SidebarItem.songs)
                 Label(SidebarItem.albums.title, systemImage: "square.stack").tag(SidebarItem.albums)
                 Label(SidebarItem.artists.title, systemImage: "music.microphone").tag(SidebarItem.artists)
-                Label(SidebarItem.home.title, systemImage: "house").tag(SidebarItem.home)
-            }
-            Section("Library Tools") {
-                Label(SidebarItem.stats.title, systemImage: "chart.bar.xaxis").tag(SidebarItem.stats)
-                Label(SidebarItem.duplicates.title, systemImage: "square.on.square").tag(SidebarItem.duplicates)
             }
             if library != nil {
                 Section {
@@ -86,6 +82,10 @@ struct Sidebar: View {
                 } header: {
                     Text("Playlists")
                 }
+            }
+            Section("Library Tools") {
+                Label(SidebarItem.stats.title, systemImage: "chart.bar.xaxis").tag(SidebarItem.stats)
+                Label(SidebarItem.duplicates.title, systemImage: "square.on.square").tag(SidebarItem.duplicates)
             }
         }
         .listStyle(.sidebar)
