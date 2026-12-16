@@ -7,6 +7,8 @@ struct NowPlayingView: View {
     @Environment(\.pageSearch) private var search
     @State private var selection: Int?
     @FocusState private var listFocused: Bool
+    @State private var results: (key: SearchKey, rows: [Row], entries: [URL: QueueEntry])?
+    @State private var resultLimit = upcomingLimit
     private var entries: [URL: QueueEntry] { app.upNextEntries }
 
     /// Rows shown in Up Next. A whole-library queue is thousands long; nobody scrolls that far.
@@ -15,9 +17,10 @@ struct NowPlayingView: View {
     var body: some View {
         let player = app.player
         let upcoming = upcomingRows(player.queue)
+        let key = SearchKey(query: search.query, rows: search.isActive ? upcoming : [], revision: app.library?.revision ?? 0)
         Group {
             if player.queue.current != nil {
-                upNext(upcoming: upcoming)
+                upNext(upcoming: upcoming, key: key)
             } else {
                 ContentUnavailableView {
                     Label("Queue Is Empty", systemImage: "list.bullet")
@@ -32,8 +35,33 @@ struct NowPlayingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .task(id: key) {
+            resultLimit = Self.upcomingLimit
+            guard search.isActive else { results = nil; return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            // Keep full-queue metadata local to search. Positions and item IDs distinguish
+            // repeated occurrences of the same URL, including shuffled queues.
+            var known = results?.key.revision == key.revision ? results?.entries ?? [:] : [:]
+            if app.upNextEntriesRevision == key.revision { known.merge(entries) { _, new in new } }
+            let missing = Array(Set(upcoming.map(\.url)).subtracting(known.keys))
+            for start in stride(from: 0, to: missing.count, by: 200) {
+                let batch = Array(missing[start..<min(start + 200, missing.count)])
+                let loaded = await QueueEntry.load(batch, from: app.library)
+                guard !Task.isCancelled else { return }
+                known.merge(loaded) { _, new in new }
+            }
+            let matches = await Task.detached(priority: .userInitiated) { [known, search] in
+                upcoming.filter { row in
+                    let entry = known[row.url] ?? QueueEntry(fileName: row.url)
+                    return search.matches(entry.title, entry.artist, entry.album, row.url.lastPathComponent)
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            results = (key, matches, known)
+        }
         // Read the tags of what's shown when the queue moves, or when the library changes (a retag).
-        .task(id: Shown(urls: upcoming.map(\.url), revision: app.library?.revision ?? 0)) {
+        .task(id: Shown(urls: search.isActive ? [] : upcoming.map(\.url), revision: app.library?.revision ?? 0)) {
+            guard !search.isActive else { return }
             let urls = upcoming.map(\.url)
             let revision = app.library?.revision ?? 0
             // After a library change, read everything again so retagged files show their new tags.
@@ -55,16 +83,21 @@ struct NowPlayingView: View {
         }
     }
 
-    private func upNext(upcoming: [Row]) -> some View {
+    private struct SearchKey: Equatable {
+        let query: String
+        let rows: [Row]
+        let revision: Int
+    }
+
+    private func upNext(upcoming: [Row], key: SearchKey) -> some View {
         let player = app.player
-        let shown = search.isActive ? upcoming.filter { row in
-            let entry = entries[row.url] ?? QueueEntry(fileName: row.url)
-            return search.matches(entry.title, entry.artist, entry.album, row.url.lastPathComponent)
-        } : upcoming
+        let pending = search.isActive && results?.key != key
+        let matches = pending ? [] : results?.rows ?? []
+        let shown = search.isActive ? Array(matches.prefix(resultLimit)) : upcoming
         let chosen = shown.filter { !player.autoplayItems.contains($0.item) }
         let autoplayed = shown.filter { player.autoplayItems.contains($0.item) }
         let remaining = search.isActive ? 0 : remainingCount(player.queue, shown: upcoming.count)
-        let count = shown.count + remaining
+        let count = search.isActive ? matches.count : shown.count + remaining
         return VStack(spacing: 0) {
             CollectionHeader(title: "Up Next", count: CountFormat.songs(count)) {
                 controls(canClear: !search.isActive && !chosen.isEmpty)
@@ -88,6 +121,9 @@ struct NowPlayingView: View {
                     rows(autoplayed)
                 }
                 if remaining > 0, !autoplayed.isEmpty { note("\(CountFormat.songs(remaining)) more in the queue") }
+                if search.isActive && matches.count > shown.count {
+                    Button("Show More Results") { resultLimit += Self.upcomingLimit }
+                }
                 if autoplayed.isEmpty && !search.isActive {
                     note(app.autoplays ? "MiniAmp will pick similar songs when Up Next runs out."
                          : "Turn on Autoplay to keep playing similar songs after the queue ends.")
@@ -96,7 +132,8 @@ struct NowPlayingView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .overlay {
-                if search.isActive && shown.isEmpty { ContentUnavailableView.search(text: search.query) }
+                if pending { ProgressView("Searching Queue…") }
+                else if search.isActive && shown.isEmpty { ContentUnavailableView.search(text: search.query) }
             }
             .focused($listFocused)
             .onKeyPress(keys: [.return, .delete, .deleteForward, .upArrow, .downArrow], phases: .down) { press in
@@ -204,7 +241,7 @@ struct NowPlayingView: View {
         // Identified by the item, whose index lasts as long as the queue, so a dragged row
         // moves rather than being redrawn as a new one.
         return ForEach(section, id: \.item) { row in
-            QueueRow(entry: entries[row.url] ?? QueueEntry(fileName: row.url), artwork: artwork,
+            QueueRow(entry: (search.isActive ? results?.entries[row.url] : entries[row.url]) ?? QueueEntry(fileName: row.url), artwork: artwork,
                      order: row.position - currentPosition)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -271,7 +308,7 @@ struct NowPlayingView: View {
     /// The next rows in play order after the current one.
     private func upcomingRows(_ queue: PlayQueue<URL>) -> [Row] {
         guard let position = queue.position else { return [] }
-        let end = min(queue.order.count, position + 1 + Self.upcomingLimit)
+        let end = search.isActive ? queue.order.count : min(queue.order.count, position + 1 + Self.upcomingLimit)
         return (position + 1 ..< end).map { Row(position: $0, item: queue.order[$0], url: queue.items[queue.order[$0]]) }
     }
 

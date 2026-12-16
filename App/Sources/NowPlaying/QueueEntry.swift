@@ -61,7 +61,10 @@ struct QueueEntry: Equatable {
         guard !rest.isEmpty, !Task.isCancelled else { return entries }
         // Not in the library: read the tags off the main actor.
         let read = await Task.detached(priority: .userInitiated) {
-            rest.compactMap { url in TagReader.read(url).map { (url, $0) } }
+            rest.compactMap { url -> (URL, TrackTags)? in
+                guard !CloudFiles.isEvicted(url.path) else { return nil }
+                return TagReader.read(url).map { (url, $0) }
+            }
         }.value
         for (url, tags) in read { entries[url] = QueueEntry(tags, url: url) }
         return entries
