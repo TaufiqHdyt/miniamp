@@ -8,7 +8,7 @@ struct MainWindow: View {
     @Bindable var app: AppState
     @AppStorage("showsLibrarySidebar") private var showsSidebar = true
     @SceneStorage("sidebarSelection") private var selection: SidebarItem = .songs
-    @State private var searchInput: (page: SearchPage, text: String)?
+    @State private var searches: [SearchPage: String] = [:]
     @State private var searchFocusRequest: Int?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
@@ -41,7 +41,6 @@ struct MainWindow: View {
         .onChange(of: app.equalizerRequests) { app.showEqualizer(openWindow) }
         .onChange(of: app.settingsRequests) { openSettings() }
         .onChange(of: searchPage) {
-            searchInput = nil
             searchFocusRequest = nil
         }
         .onChange(of: app.pageSearchRequests) { _, request in
@@ -150,7 +149,7 @@ struct MainWindow: View {
         return selection.title
     }
 
-    private enum SearchPage: Equatable {
+    private enum SearchPage: Hashable {
         case sidebar(SidebarItem), destination(LibraryDestination), queue
     }
 
@@ -161,7 +160,7 @@ struct MainWindow: View {
         return .sidebar(selection)
     }
 
-    private var searchText: String { searchInput?.page == searchPage ? searchInput?.text ?? "" : "" }
+    private var searchText: String { searchPage.flatMap { searches[$0] } ?? "" }
     private var search: PageSearch { PageSearch(searchText) }
 
     @ViewBuilder
@@ -172,7 +171,7 @@ struct MainWindow: View {
             case .destination(let destination): destination.navigationTitle
             case .queue: "Queue"
             }
-            PageSearchField(text: Binding(get: { searchText }, set: { searchInput = (searchPage, $0) }),
+            PageSearchField(text: Binding(get: { searchText }, set: { searches[searchPage] = $0.isEmpty ? nil : $0 }),
                             prompt: "Search \(title)", focusRequest: searchFocusRequest) {
                 searchFocusRequest = nil
                 app.contentFocusRequests += 1
@@ -194,10 +193,10 @@ struct MainWindow: View {
             // Album and artist pages open over the page showing, with Back to return.
             NavigationStack(path: $app.libraryPath) {
                 page(library)
-                    .environment(\.pageSearch, app.libraryPath.isEmpty ? search : PageSearch())
+                    .environment(\.pageSearch, PageSearch(searches[.sidebar(selection)] ?? ""))
                     .navigationDestination(for: LibraryDestination.self) { destination in
                         LibraryDestinationView(app: app, library: library, destination: destination)
-                            .environment(\.pageSearch, app.libraryPath.last == destination ? search : PageSearch())
+                            .environment(\.pageSearch, PageSearch(searches[.destination(destination)] ?? ""))
                             .navigationBarBackButtonHidden()
                     }
             }

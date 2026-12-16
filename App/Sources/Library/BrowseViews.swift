@@ -7,6 +7,7 @@ struct ArtistsView: View {
     let library: Library
     @Binding var showsSidebar: Bool
     @Environment(\.pageSearch) private var search
+    @SceneStorage("artistGridAnchor") private var anchor: String?
     @State private var artists: [ArtistSummary] = []
     @State private var loaded = false
 
@@ -19,6 +20,7 @@ struct ArtistsView: View {
                     NavigationLink(value: LibraryDestination.artist(artist.id, name: artist.name)) {
                         ArtistTile(artist: artist, artwork: library.artwork)
                     }
+                    .id(String(artist.id))
                     .buttonStyle(.plain)
                     .contextMenu {
                         Button("Play") { play(artist, shuffled: false) }
@@ -26,8 +28,10 @@ struct ArtistsView: View {
                     }
                 }
             }
+            .scrollTargetLayout()
             .padding(Theme.Spacing.page)
         }
+        .scrollPosition(id: $anchor, anchor: .top)
         .overlay {
             if loaded && shown.isEmpty {
                 if search.isActive { ContentUnavailableView.search(text: search.query) }
@@ -100,19 +104,22 @@ struct AlbumsView<SearchField: View>: View {
     let app: AppState
     let library: Library
     @Binding var showsSidebar: Bool
+    var recentlyAdded = false
     @ViewBuilder let searchField: () -> SearchField
     @Environment(\.pageSearch) private var search
+    @SceneStorage("albumGridAnchor") private var albumAnchor: String?
+    @SceneStorage("recentGridAnchor") private var recentAnchor: String?
     @State private var albums: [AlbumSummary] = []
     @State private var loaded = false
     @AppStorage("albumSort") private var sort: Sort = .artist
     /// A decade (1990 for the 1990s), or 0 for every album.
     @SceneStorage("albumDecade") private var decadeChoice = 0
-    private var decade: Int? { decadeChoice == 0 ? nil : decadeChoice }
+    private var decade: Int? { recentlyAdded || decadeChoice == 0 ? nil : decadeChoice }
 
     private var shown: [AlbumSummary] {
         let byDecade = decade.map { d in albums.filter { $0.year.map { $0 / 10 * 10 == d } ?? false } } ?? albums
         let filtered = search.isActive ? byDecade.filter(search.matches) : byDecade
-        switch sort {
+        switch recentlyAdded ? .recentlyAdded : sort {
         case .artist: return filtered
         case .title: return filtered.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         case .year: return filtered.sorted { ($0.year ?? .min, $1.title) > ($1.year ?? .min, $0.title) }
@@ -129,10 +136,13 @@ struct AlbumsView<SearchField: View>: View {
                       spacing: Theme.Spacing.xl) {
                 ForEach(shown) { album in
                     AlbumLink(app: app, library: library, album: album, width: nil)
+                        .id(String(album.id))
                 }
             }
+            .scrollTargetLayout()
             .padding(Theme.Spacing.page)
         }
+        .scrollPosition(id: recentlyAdded ? $recentAnchor : $albumAnchor, anchor: .top)
         .overlay {
             if loaded && shown.isEmpty && search.isActive {
                 ContentUnavailableView.search(text: search.query)
@@ -158,7 +168,7 @@ struct AlbumsView<SearchField: View>: View {
                 }
             }
         }
-        .navigationTitle("Albums")
+        .navigationTitle(recentlyAdded ? "Recently Added" : "Albums")
         .task(id: library.revision) {
             let found = (try? await library.albums()) ?? []
             if found != albums { albums = found }

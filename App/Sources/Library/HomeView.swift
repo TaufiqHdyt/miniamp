@@ -22,7 +22,7 @@ struct HomeView: View {
                 }
                 if !topSongs.isEmpty { topThisMonth(topSongs) }
                 if !recentlyAdded.isEmpty {
-                    albumShelf("Recently Added", recentlyAdded, seeAll: search.isActive ? nil : { app.sidebarRequest = .albums })
+                    albumShelf("Recently Added", recentlyAdded, seeAll: search.isActive ? nil : { app.show(.recentlyAdded) })
                 }
                 if !rediscover.isEmpty {
                     albumShelf("Rediscover", rediscover)

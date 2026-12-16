@@ -145,12 +145,14 @@ enum LibraryDestination: Hashable {
     case album(Int64, title: String?)
     case artist(Int64, name: String)
     case artistSongs(Int64, String)
+    case recentlyAdded
 
     var navigationTitle: String {
         switch self {
         case .album(_, let title): title ?? "Album"
         case .artist(_, let name): name
         case .artistSongs: "Songs"
+        case .recentlyAdded: "Recently Added"
         }
     }
 }
@@ -178,6 +180,8 @@ struct LibraryDestinationView: View {
 
     var body: some View {
         switch destination {
+        case .recentlyAdded:
+            AlbumsView(app: app, library: library, showsSidebar: .constant(false), recentlyAdded: true) { EmptyView() }
         case .album(let id, let title): AlbumPageView(app: app, library: library, albumID: id, initialTitle: title)
         case .artist(let id, let name): ArtistPageView(app: app, library: library, artistID: id, initialName: name)
         case .artistSongs(let id, let name): TrackListView(app: app, library: library, scope: .artist(id), title: name)
