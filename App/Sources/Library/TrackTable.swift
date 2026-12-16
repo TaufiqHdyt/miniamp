@@ -82,6 +82,12 @@ struct TrackTable: NSViewRepresentable {
             if index > 1 { table.moveColumn(index, toColumn: 1) }
             UserDefaults.standard.set(true, forKey: placed)
         }
+        let cloudPlaced = "TrackTable.cloudColumnPlaced"
+        if !UserDefaults.standard.bool(forKey: cloudPlaced) {
+            let index = table.column(withIdentifier: NSUserInterfaceItemIdentifier(TrackColumn.cloud.rawValue))
+            if index > 2 { table.moveColumn(index, toColumn: 2) }
+            UserDefaults.standard.set(true, forKey: cloudPlaced)
+        }
         coordinator.table = table
         coordinator.applyResizingMasks(in: table)
         coordinator.fitRowHeight(in: table)
@@ -609,17 +615,16 @@ struct TrackTable: NSViewRepresentable {
     }
 }
 
-/// One cell: a text field, plus the playing bars, a cloud, or a spinner (quality) when needed.
+/// One cell: a text field, plus the playing bars, artwork, or cloud status when needed.
 ///
 /// Laid out by frame, not Auto Layout: a screenful of constraint-based cells took ~40 ms to
 /// create and as long again to solve.
 private final class TrackCell: NSTableCellView {
     private let label = NSTextField(labelWithString: "")
     private let icon = NSImageView()
-    private var spinner: NSProgressIndicator?
+    private var cloud: CloudStatusView?
     /// The playing column's bars, made the first time this cell shows the song playing.
     private var bars: PlayingBarsView?
-    private var showsIcon = false
     /// The artwork column's cover, while it loads.
     private var artworkKey: String?
     /// The title of the song playing: in the accent colour, unless the row is selected.
@@ -642,6 +647,11 @@ private final class TrackCell: NSTableCellView {
         addSubview(label)
         label.font = column.font
         label.textColor = column.textColor
+        if column == .cloud {
+            let view = CloudStatusView()
+            addSubview(view)
+            cloud = view
+        }
         if column == .artwork {
             icon.imageScaling = .scaleProportionallyUpOrDown
             icon.wantsLayer = true
@@ -664,6 +674,10 @@ private final class TrackCell: NSTableCellView {
 
     override func layout() {
         super.layout()
+        if let cloud {
+            cloud.frame = bounds
+            return
+        }
         if column == .artwork {
             let side = TrackColumn.artworkSide
             icon.frame = NSRect(x: ((bounds.width - side) / 2).rounded(), y: ((bounds.height - side) / 2).rounded(),
@@ -682,64 +696,33 @@ private final class TrackCell: NSTableCellView {
         }
         let height = label.intrinsicContentSize.height
         let y = ((bounds.height - height) / 2).rounded()
-        var x: CGFloat = 2
-        if showsIcon || spinner != nil {
-            let side: CGFloat = 14
-            let iconFrame = NSRect(x: x, y: ((bounds.height - side) / 2).rounded(), width: side, height: side)
-            icon.frame = iconFrame
-            spinner?.frame = iconFrame
-            x += side + 4
-        }
+        let x: CGFloat = 2
         label.frame = NSRect(x: x, y: y, width: max(bounds.width - x - 2, 0), height: height)
     }
 
     func show(_ info: TrackInfo, column: TrackColumn, position: Int?, isCurrent: Bool, isPlaying: Bool, isWaiting: Bool,
               artwork: ArtworkCache?) {
+        if let cloud { return cloud.show(info.track, waiting: isWaiting) }
         if column == .artwork { return showArtwork(info.track.artworkKey, from: artwork) }
         if column == .title, isCurrentTitle != isCurrent {
             isCurrentTitle = isCurrent
             label.font = isCurrent ? Theme.Typography.playingTrackTitle : column.font
             applyTitleColour()
         }
-        var symbol: String?
-        var help: String?
-        var text = column.text(info, position: position)
-        switch column {
-        case .playing:
-            if isCurrent {
-                help = isPlaying ? "Now playing" : "Paused"
-                if bars == nil {
-                    let bars = PlayingBarsView()
-                    addSubview(bars)
-                    self.bars = bars
-                    needsLayout = true
-                }
+        if column == .playing {
+            if isCurrent, bars == nil {
+                let bars = PlayingBarsView()
+                addSubview(bars)
+                self.bars = bars
+                needsLayout = true
             }
             bars?.isHidden = !isCurrent
             bars?.isPlaying = isCurrent && isPlaying
-        case .quality:
-            if isWaiting {
-                text = "Downloading…"
-                help = "Downloading from iCloud; plays when it's ready"
-            } else if info.track.isEvicted {
-                symbol = "icloud"
-                help = "Not downloaded. Double-click to download and play."
-            }
-        default:
-            break
+            toolTip = isCurrent ? (isPlaying ? "Now playing" : "Paused") : nil
+            return
         }
+        let text = column.text(info, position: position)
         if label.stringValue != text { label.stringValue = text }
-        toolTip = help
-        if let symbol {
-            icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            icon.contentTintColor = column == .playing ? .controlAccentColor : .secondaryLabelColor
-            icon.setAccessibilityLabel(help)
-        }
-        let layoutChanged = showsIcon != (symbol != nil) || (spinner != nil) != (column == .quality && isWaiting)
-        showsIcon = symbol != nil
-        icon.isHidden = !showsIcon
-        showSpinner(column == .quality && isWaiting)
-        if layoutChanged { needsLayout = true }
     }
 
     private func showArtwork(_ key: String?, from artwork: ArtworkCache?) {
@@ -766,18 +749,116 @@ private final class TrackCell: NSTableCellView {
         return image?.withSymbolConfiguration(.init(paletteColors: [.tertiaryLabelColor]))
     }()
 
-    private func showSpinner(_ show: Bool) {
-        if show, spinner == nil {
-            let spinner = NSProgressIndicator()
-            spinner.style = .spinning
-            spinner.controlSize = .mini
-            addSubview(spinner)
-            spinner.startAnimation(nil)
-            self.spinner = spinner
-        } else if !show, let spinner {
-            spinner.removeFromSuperview()
-            self.spinner = nil
+}
+
+/// Only materialized table cells request metadata. Never read audio to determine availability.
+private final class CloudStatusView: NSView {
+    private let button = NSButton()
+    private let spinner = NSProgressIndicator()
+    private var url: URL?
+    private var observation: Task<Void, Never>?
+    private var waiting = false
+    private var evicted = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        button.title = ""
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.target = self
+        button.action = #selector(download)
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        addSubview(button)
+        addSubview(spinner)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        button.frame = bounds
+        spinner.frame = NSRect(x: bounds.midX - 8, y: bounds.midY - 8, width: 16, height: 16)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observe()
+    }
+
+    func show(_ track: Track, waiting: Bool) {
+        if url == track.url, evicted == track.isEvicted, self.waiting == waiting { return }
+        url = track.url
+        evicted = track.isEvicted
+        self.waiting = waiting
+        observe()
+    }
+
+    private enum Status: Sendable {
+        case local, remote, downloading, downloaded
+
+        nonisolated static func read(_ path: String, fallback: Bool) -> Status {
+            let file = URL(fileURLWithPath: path)
+            let values = try? file.resourceValues(forKeys: [.isUbiquitousItemKey,
+                .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey])
+            if values?.ubiquitousItemIsDownloading == true { return .downloading }
+            if values?.ubiquitousItemDownloadingStatus == .notDownloaded || CloudFiles.isEvicted(path) {
+                return .remote
+            }
+            if values?.isUbiquitousItem == true { return .downloaded }
+            return values == nil && fallback ? .remote : .local
         }
+    }
+
+    private func observe(request: Bool = false) {
+        observation?.cancel()
+        guard let url, window != nil else { return }
+        if request || waiting { render(.downloading) }
+        else if evicted { render(.remote) }
+        else { render(.local) }
+        observation = Task { [weak self, evicted] in
+            try? await Task.sleep(for: .milliseconds(request ? 800 : 100))
+            while !Task.isCancelled {
+                let status = await Task.detached(priority: .utility) {
+                    Status.read(url.path, fallback: evicted)
+                }.value
+                guard !Task.isCancelled, self != nil else { return }
+                self?.render(status)
+                // The library watcher refreshes local rows after eviction.
+                guard status == .remote || status == .downloading else { return }
+                try? await Task.sleep(for: .seconds(status == .remote ? 3 : 1))
+            }
+        }
+    }
+
+    @objc private func download() {
+        guard let url else { return }
+        CloudFiles.startDownloading(url)
+        observe(request: true)
+    }
+
+    private func render(_ status: Status) {
+        button.isHidden = status == .local || status == .downloading
+        button.isEnabled = status == .remote
+        if status == .downloading {
+            spinner.startAnimation(nil)
+        } else {
+            spinner.stopAnimation(nil)
+        }
+        switch status {
+        case .local: toolTip = nil
+        case .remote:
+            toolTip = "Not downloaded. Click to download."
+            button.image = NSImage(systemSymbolName: "icloud.and.arrow.down", accessibilityDescription: toolTip)
+        case .downloading:
+            toolTip = waiting ? "Downloading. Plays when ready." : "Downloading"
+            spinner.setAccessibilityLabel(toolTip)
+        case .downloaded:
+            toolTip = "Downloaded"
+            button.image = NSImage(systemSymbolName: "checkmark.icloud", accessibilityDescription: toolTip)
+        }
+        button.setAccessibilityLabel(toolTip)
     }
 }
 

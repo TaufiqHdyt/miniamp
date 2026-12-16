@@ -7,11 +7,12 @@ enum TrackColumn: String, CaseIterable {
     case playing
     /// The song's cover, small. Off at first; taller rows while it shows.
     case artwork
-    case number, title, artist, album, year, genre, time, quality, added
+    case cloud, number, title, artist, album, year, genre, time, quality, added
 
     var title: String {
         switch self {
         case .playing, .artwork: ""
+        case .cloud: "Cloud"
         case .number: "#"
         case .title: "Title"
         case .artist: "Artist"
@@ -44,7 +45,7 @@ enum TrackColumn: String, CaseIterable {
     /// "#" is album order (or playlist order): sorting by track number alone mixes albums together.
     var sortColumn: TrackSort.Column? {
         switch self {
-        case .playing, .artwork: nil
+        case .playing, .artwork, .cloud: nil
         case .number: .albumOrder
         case .title: .title
         case .artist: .artist
@@ -62,6 +63,7 @@ enum TrackColumn: String, CaseIterable {
         switch self {
         case .playing: (20, 20, 20)
         case .artwork: (TrackColumn.artworkSide + 4, TrackColumn.artworkSide + 4, TrackColumn.artworkSide + 4)
+        case .cloud: (50, 50, 50)
         case .number: (24, 32, 50)
         case .title: (80, 280, 2000)
         case .artist, .album: (60, 180, 1000)
@@ -77,6 +79,7 @@ enum TrackColumn: String, CaseIterable {
     func text(_ info: TrackInfo, position: Int?) -> String {
         switch self {
         case .playing, .artwork: ""
+        case .cloud: ""
         case .number: (position ?? info.track.trackNumber).map(String.init) ?? ""
         case .title: info.track.title
         case .artist: info.artistName ?? ""
@@ -84,7 +87,7 @@ enum TrackColumn: String, CaseIterable {
         case .year: info.track.year.map(String.init) ?? ""
         case .genre: info.track.genre ?? ""
         case .time: TimeFormat.minutes(info.track.durationMs / 1000)
-        case .quality: info.track.isEvicted ? "In iCloud" : TrackFormat.short(info.track)
+        case .quality: TrackFormat.short(info.track)
         case .added: info.track.addedAt.formatted(date: .abbreviated, time: .omitted)
         }
     }
@@ -113,7 +116,7 @@ enum TrackColumn: String, CaseIterable {
     @MainActor
     func resizingMask(autoSized: Bool) -> NSTableColumn.ResizingOptions {
         switch self {
-        case .playing, .artwork: []
+        case .playing, .artwork, .cloud: []
         case .title: [.autoresizingMask, .userResizingMask]
         case .artist, .album, .genre: autoSized ? .userResizingMask : [.autoresizingMask, .userResizingMask]
         default: .userResizingMask
@@ -122,6 +125,7 @@ enum TrackColumn: String, CaseIterable {
 
     var alignment: NSTextAlignment {
         switch self {
+        case .cloud: .center
         case .number, .time: .right
         default: .left
         }
@@ -175,9 +179,7 @@ enum ColumnFitter {
             if column == .number, !positions.isEmpty { strings.append(String(tracks.count)) }
         }
         let attributes: [NSAttributedString.Key: Any] = [.font: column.font]
-        var content = strings.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0
-        // The cloud beside "In iCloud".
-        if column == .quality, tracks.contains(where: \.track.isEvicted) { content += 18 }
+        let content = strings.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0
         let width = (max(header, content + padding)).rounded(.up)
         return min(max(width, tableColumn.minWidth), tableColumn.maxWidth)
     }
