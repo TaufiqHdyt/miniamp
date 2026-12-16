@@ -16,6 +16,7 @@ struct TrackListView: View {
     @State private var shown: TrackQuery?
     @State private var lastLoad: ContinuousClock.Instant?
     /// Sort per kind of list ("songs", "artist", …), so an album keeps album order while Songs is by title.
+    @AppStorage("songsSort") private var songsSort = ""
     @SceneStorage("trackSorts") private var savedSorts = ""
 
     private var playlist: Int64? { if case .playlist(let id) = scope { id } else { nil } }
@@ -35,8 +36,17 @@ struct TrackListView: View {
     }
 
     private var sort: TrackSort {
-        get { SortStorage.decode(savedSorts)[sortKey] ?? (inPlaylist ? TrackSort(.playlistOrder) : .albumOrder) }
+        get {
+            if isSongsPage, !songsSort.isEmpty {
+                return SortStorage.decode(songsSort)["songs"] ?? .albumOrder
+            }
+            return SortStorage.decode(savedSorts)[sortKey] ?? (inPlaylist ? TrackSort(.playlistOrder) : .albumOrder)
+        }
         nonmutating set {
+            if isSongsPage {
+                songsSort = SortStorage.encode(["songs": newValue])
+                return
+            }
             var all = SortStorage.decode(savedSorts)
             all[sortKey] = newValue
             savedSorts = SortStorage.encode(all)
@@ -144,7 +154,7 @@ private struct LoadKey: Equatable {
     var revision: Int
 }
 
-/// "songs=title:1;album=albumOrder:1", for SceneStorage.
+/// "songs=title:1;album=albumOrder:1", for saved table preferences.
 private enum SortStorage {
     static func decode(_ text: String) -> [String: TrackSort] {
         var sorts: [String: TrackSort] = [:]
@@ -152,7 +162,8 @@ private enum SortStorage {
             let parts = entry.split(separator: "=", maxSplits: 1)
             guard parts.count == 2 else { continue }
             let value = parts[1].split(separator: ":")
-            guard value.count == 2, let column = TrackSort.Column(rawValue: String(value[0])) else { continue }
+            guard value.count == 2, value[1] == "1" || value[1] == "0",
+                  let column = TrackSort.Column(rawValue: String(value[0])) else { continue }
             sorts[String(parts[0])] = TrackSort(column, ascending: value[1] == "1")
         }
         return sorts
