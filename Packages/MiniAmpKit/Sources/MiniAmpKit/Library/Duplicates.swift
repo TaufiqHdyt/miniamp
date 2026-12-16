@@ -16,6 +16,12 @@ public struct DuplicateGroup: Sendable, Identifiable, Equatable {
     public var artist: String
     /// Best first (see `Duplicates.isBetter`): the first is the one to keep.
     public var entries: [Entry]
+
+    /// A stale or cloud-only choice must never leave a group without a local keeper.
+    public func localCopiesToTrash(keeping id: Int64) -> [Track] {
+        guard entries.contains(where: { $0.id == id && !$0.info.track.isEvicted }) else { return [] }
+        return entries.filter { $0.id != id && !$0.info.track.isEvicted }.map(\.info.track)
+    }
 }
 
 /// Finding likely duplicates, by tags and duration. (Audio fingerprints are for later.)
@@ -102,6 +108,10 @@ public enum Duplicates {
     /// Hides this group from review until its tracks change (one is added to it, or leaves).
     public static func dismiss(_ group: DuplicateGroup, _ db: Database) throws {
         try db.execute(sql: "INSERT OR IGNORE INTO duplicateDismissal (signature) VALUES (?)", arguments: [group.id])
+    }
+
+    public static func restore(_ group: DuplicateGroup, _ db: Database) throws {
+        try db.execute(sql: "DELETE FROM duplicateDismissal WHERE signature = ?", arguments: [group.id])
     }
 
     /// Which of two copies to keep: a local file over one only in the cloud, lossless over

@@ -21,6 +21,14 @@ struct DuplicatesView<SearchField: View>: View {
     /// Local tracks with no current fingerprint (sound mode).
     @State private var unfingerprinted = 0
     @State private var trashing: Trashing?
+    @State private var keepers: [String: Int64] = [:]
+    @State private var dismissed: [DuplicateGroup] = []
+
+    private func keeper(_ group: DuplicateGroup) -> Int64? {
+        if let chosen = keepers[group.id],
+           group.entries.contains(where: { $0.id == chosen && !$0.info.track.isEvicted }) { return chosen }
+        return group.entries.first { !$0.info.track.isEvicted }?.id
+    }
 
     private var shownGroups: [DuplicateGroup]? {
         guard search.isActive else { return groups }
@@ -43,6 +51,20 @@ struct DuplicatesView<SearchField: View>: View {
     var body: some View {
         let count = shownGroups?.count
         VStack(spacing: 0) {
+            if let last = dismissed.last {
+                HStack {
+                    Text("Dismissed “\(last.title)”").lineLimit(1)
+                    Spacer()
+                    Button("Undo") {
+                        app.perform {
+                            try await library.database.writer.write { try Duplicates.restore(last, $0) }
+                            dismissed.removeAll { $0.id == last.id }
+                            await reload()
+                        }
+                    }
+                }
+                .padding(Theme.Spacing.m)
+            }
             if mode == .sound { fingerprintBar }
             content
         }
@@ -78,8 +100,8 @@ struct DuplicatesView<SearchField: View>: View {
             Button("Move to Trash", role: .destructive) {
                 app.perform { try await library.moveToTrash(target.tracks) }
             }
-        } message: { _ in
-            Text("The files go to the Trash, where Put Back can restore them, and leave the library.")
+        } message: { target in
+            Text(target.tracks.map(\.path).joined(separator: "\n") + "\n\nUse Put Back in the Trash to restore these files.")
         }
     }
 
@@ -143,8 +165,15 @@ struct DuplicatesView<SearchField: View>: View {
             header(group)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: Theme.Spacing.s)],
                       spacing: Theme.Spacing.s) {
-                ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
-                    copyCard(entry, in: group, isKeeper: index == 0)
+                ForEach(group.entries) { entry in
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        copyCard(entry, in: group, isKeeper: entry.id == keeper(group))
+                        if !entry.info.track.isEvicted && entry.id != keeper(group) {
+                            Button("Keep This Copy") { keepers[group.id] = entry.id }
+                                .buttonStyle(.link)
+                                .accessibilityLabel("Keep \(entry.info.track.path)")
+                        }
+                    }
                 }
             }
         }
@@ -168,24 +197,34 @@ struct DuplicatesView<SearchField: View>: View {
                 Text(group.artist).foregroundStyle(.secondary)
             }
             .lineLimit(1)
+            Text("Recommendation favors local files, then lossless audio, sample rate, bit depth, bitrate, plays and earliest addition.")
+                .font(.caption).foregroundStyle(.secondary)
+            if group.entries.contains(where: { $0.info.track.isEvicted }) {
+                Text("Cloud-only copies stay in the library.").font(.callout)
+            }
             groupActions(group)
         }
     }
 
     private func groupActions(_ group: DuplicateGroup) -> some View {
-        HStack(spacing: Theme.Spacing.m) {
+        let others = keeper(group).map { group.localCopiesToTrash(keeping: $0) } ?? []
+        let bytes = others.reduce(Int64.zero) { $0 + $1.fileSize }
+        return HStack(spacing: Theme.Spacing.m) {
             Button("Not Duplicates") {
                 app.perform {
                     try await library.database.writer.write { try Duplicates.dismiss(group, $0) }
+                    dismissed.append(group)
                     await reload()
                 }
             }
             .help("Stop showing these together (until another copy turns up)")
-            Button("Keep Best…") {
-                let others = group.entries.dropFirst().map(\.info.track).filter { !$0.isEvicted }
+            Button(keeper(group) == group.entries.first?.id ? "Keep Best…" : "Keep Selected…") {
                 trashing = Trashing(tracks: others, description: others.count == 1 ? "the other copy" : "the other \(others.count) copies")
             }
-            .help("Keep the copy marked Keep, and move the rest to the Trash")
+            .disabled(others.isEmpty)
+            .help("Keep the marked copy and move other local copies to the Trash")
+            Text(others.isEmpty ? "No other local copies" : "\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) reclaimable")
+                .foregroundStyle(.secondary)
         }
         .buttonStyle(.link)
         .font(.callout)
@@ -246,6 +285,8 @@ private struct DuplicateRow: View {
                             .accessibilityLabel("Only in iCloud").help("Only in iCloud")
                     }
                 }
+                Text(ByteCountFormatter.string(fromByteCount: track.fileSize, countStyle: .file))
+                    .font(.caption).foregroundStyle(.secondary)
                 Text(track.path)
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)

@@ -40,6 +40,23 @@ import Testing
         #expect(group.entries.first?.id == ids[0])
     }
 
+    @Test func onlyLocalAlternativesCanBeTrashed() throws {
+        let db = try AppDatabase.inMemory()
+        let ids = try db.writer.write { d in
+            try (0..<3).map { _ in try track("Song", artist: "Band", ms: 200_000, d) }
+        }
+        try db.writer.write { d in
+            try d.execute(sql: "UPDATE track SET isEvicted = 1 WHERE id = ?", arguments: [ids[2]])
+        }
+        let group = try #require(try db.writer.read { try Duplicates.find($0) }.first)
+        #expect(group.localCopiesToTrash(keeping: ids[1]).compactMap(\.id) == [ids[0]])
+        #expect(group.localCopiesToTrash(keeping: ids[2]).isEmpty)
+        #expect(group.localCopiesToTrash(keeping: -1).isEmpty)
+        var pair = group
+        pair.entries.removeAll { $0.id == ids[0] }
+        #expect(pair.localCopiesToTrash(keeping: ids[1]).isEmpty)
+    }
+
     @Test func ranksTheBetterCopyFirst() throws {
         let db = try AppDatabase.inMemory()
         let (aac, alac, hiRes, played) = try db.writer.write { d in
@@ -66,6 +83,9 @@ import Testing
         let group = try #require(try db.writer.read { try Duplicates.find($0) }.first)
         try db.writer.write { try Duplicates.dismiss(group, $0) }
         #expect(try db.writer.read { try Duplicates.find($0) }.isEmpty)
+        try db.writer.write { try Duplicates.restore(group, $0) }
+        #expect(try db.writer.read { try Duplicates.find($0) }.first?.id == group.id)
+        try db.writer.write { try Duplicates.dismiss(group, $0) }
         // A third copy turns up: the group is new, so it's back.
         try db.writer.write { d in try track("Song", artist: "Band", ms: 200_500, d) }
         #expect(try db.writer.read { try Duplicates.find($0) }.first?.entries.count == 3)
