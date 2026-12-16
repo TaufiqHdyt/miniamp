@@ -160,15 +160,16 @@ struct StatCard: View {
 
 /// Play and Shuffle, side by side, under a header (an album, a playlist).
 struct PlayShuffleButtons: View {
+    var filtered = false
     let play: () -> Void
     let shuffle: () -> Void
 
     var body: some View {
         HStack {
-            Button(action: play) { Label("Play", systemImage: "play.fill") }
+            Button(action: play) { Label(filtered ? "Play Results" : "Play", systemImage: "play.fill") }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-            Button(action: shuffle) { Label("Shuffle", systemImage: "shuffle") }
+            Button(action: shuffle) { Label(filtered ? "Shuffle Results" : "Shuffle", systemImage: "shuffle") }
         }
     }
 }

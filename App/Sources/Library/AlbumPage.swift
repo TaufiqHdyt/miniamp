@@ -21,7 +21,7 @@ struct AlbumPageView: View {
             if let album {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                     Group {
-                        header(album)
+                        header(album, songs: shown)
                         if search.isActive && shown.isEmpty {
                             ContentUnavailableView.search(text: search.query)
                         } else {
@@ -46,13 +46,13 @@ struct AlbumPageView: View {
         .task(id: library.revision) { await load() }
     }
 
-    private func header(_ album: AlbumSummary) -> some View {
+    private func header(_ album: AlbumSummary, songs tracks: [TrackInfo]) -> some View {
         HeroHeader(kind: kind(album), title: album.title, subtitle: album.artistName ?? "Unknown Artist",
                    openSubtitle: album.artistId == nil ? nil : { app.showArtist(credit: album.artistId) },
                    details: details(album)) {
             ArtworkView(key: album.artworkKey, artwork: library.artwork, size: .medium, cornerRadius: Theme.Radius.large)
         } actions: {
-            PlayShuffleButtons(play: { app.play(tracks, from: nil) }, shuffle: { app.play(tracks, from: nil, shuffled: true) })
+            PlayShuffleButtons(filtered: search.isActive, play: { app.play(tracks, from: nil) }, shuffle: { app.play(tracks, from: nil, shuffled: true) })
                 .disabled(tracks.isEmpty)
         }
     }

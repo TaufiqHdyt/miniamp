@@ -4,6 +4,7 @@ import SwiftUI
 struct PlayerBar: View {
     let app: AppState
     @State private var current: QueueEntry?
+    @State private var hasLyricsSpace = false
 
     var body: some View {
         let player = app.player
@@ -27,15 +28,24 @@ struct PlayerBar: View {
                     Divider().frame(height: 18)
                 }
                 HStack(spacing: Theme.Spacing.xxs) {
+                    if hasLyricsSpace, app.currentURL != nil {
+                        Button { app.run(.lyrics) } label: {
+                            Image(systemName: "quote.bubble")
+                                .playerBarIcon(active: app.showsFullLyrics)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(app.showsFullLyrics ? "Hide Lyrics" : "Show Lyrics")
+                        .help("Lyrics (\(AppAction.lyrics.keys(in: app)))")
+                    }
                     Button { app.run(.queue) } label: {
                         Image(systemName: "list.bullet")
                             .playerBarIcon(active: app.showsUpNext)
                     }
                     .buttonStyle(.plain)
                     .focusable(false)
-                    .accessibilityLabel("Queue")
+                    .accessibilityLabel(app.showsUpNext ? "Back to the Library" : "Queue")
                     .accessibilityAddTraits(app.showsUpNext ? .isSelected : [])
-                    .help("Queue (⌘2)")
+                    .help(app.showsUpNext ? "Back to the Library (⌘2)" : "Queue (⌘2)")
                     VolumeButton(player: player)
                     if app.sleepTimer.isActive { SleepTimerButton(timer: app.sleepTimer) }
                     MoreMenu(app: app)
@@ -48,6 +58,7 @@ struct PlayerBar: View {
         .padding(.vertical, Theme.Spacing.s)
         .frame(maxWidth: .infinity)
         .background(Theme.Palette.window)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 1050 } action: { hasLyricsSpace = $0 }
         // Re-read when the track changes, or when the library does (a retagged file).
         .task(id: CurrentKey(url: app.currentURL, revision: app.library?.revision ?? 0)) {
             guard let url = app.currentURL else {
@@ -79,6 +90,9 @@ struct PlayerBar: View {
 private struct NowPlayingSummary: View {
     let entry: QueueEntry?
     let artwork: ArtworkCache?
+    private var coverAction: String {
+        app.fullView == nil || app.showsUpNext ? "Show Now Playing" : "Back to the Library"
+    }
     let app: AppState
 
     var body: some View {
@@ -92,8 +106,8 @@ private struct NowPlayingSummary: View {
             .buttonStyle(.plain)
             .focusable(false)
             .disabled(entry == nil)
-            .accessibilityLabel(app.fullView == nil ? "Show Now Playing" : "Back to the Library")
-            .help("Now Playing (⌘3)")
+            .accessibilityLabel(coverAction)
+            .help("\(coverAction) (\(AppAction.nowPlaying.keys(in: app)))")
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 if let entry, let album = entry.albumId {

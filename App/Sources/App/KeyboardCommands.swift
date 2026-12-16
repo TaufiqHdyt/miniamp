@@ -261,7 +261,7 @@ extension AppState {
         case .songs: sidebarRequest = .songs
         case .home: sidebarRequest = .home
         case .albums: sidebarRequest = .albums
-        case .queue: showFullView(.upNext)
+        case .queue: showFullView(showsUpNext ? nil : .upNext)
         case .toggleQueue: showFullView(fullView == nil ? .upNext : nil)
         case .backToLibrary: showFullView(nil)
         case .fullScreen: NSApp.keyWindow?.toggleFullScreen(nil)

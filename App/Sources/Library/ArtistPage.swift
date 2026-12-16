@@ -20,7 +20,7 @@ struct ArtistPageView: View {
                 let appearances = search.isActive ? page.appearsOn.filter(search.matches) : page.appearsOn
                 let songs = search.isActive ? (songMatches?.query == search.query ? songMatches?.tracks ?? [] : []) : page.topSongs
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                    header(page)
+                    header(page, songs: songs)
                     if !songs.isEmpty { topSongs(page, showing: songs) }
                     if !albums.isEmpty {
                         Shelf(title: "Albums") {
@@ -73,13 +73,19 @@ struct ArtistPageView: View {
         }
     }
 
-    private func header(_ page: ArtistPage) -> some View {
+    private func header(_ page: ArtistPage, songs: [TrackInfo]) -> some View {
         let covers = (page.albums + page.appearsOn).compactMap(\.artworkKey)
         let keys = Array(NSOrderedSet(array: covers).array.compactMap { $0 as? String }.prefix(4))
         return HeroHeader(kind: "Artist", title: page.artist.name, details: details(page.artist)) {
             CoverMosaic(keys: keys.isEmpty ? page.artist.artworkKey.map { [$0] } ?? [] : keys, artwork: library.artwork)
         } actions: {
-            PlayShuffleButtons(play: { playAll(shuffled: false) }, shuffle: { playAll(shuffled: true) })
+            if search.isActive {
+                PlayShuffleButtons(filtered: true, play: { app.play(songs, from: nil) },
+                                   shuffle: { app.play(songs, from: nil, shuffled: true) })
+                    .disabled(songs.isEmpty)
+            } else {
+                PlayShuffleButtons(play: { playAll(shuffled: false) }, shuffle: { playAll(shuffled: true) })
+            }
         }
     }
 
