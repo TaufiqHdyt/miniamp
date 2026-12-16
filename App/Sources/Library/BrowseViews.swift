@@ -10,6 +10,7 @@ struct ArtistsView: View {
     @SceneStorage("artistGridAnchor") private var anchor: String?
     @State private var artists: [ArtistSummary] = []
     @State private var loaded = false
+    @State private var failure: String?
 
     var body: some View {
         let shown = search.isActive ? artists.filter { search.matches($0.name) } : artists
@@ -33,7 +34,10 @@ struct ArtistsView: View {
         }
         .scrollPosition(id: $anchor, anchor: .top)
         .overlay {
-            if loaded && shown.isEmpty {
+            if let failure, !loaded {
+                LibraryLoadError(message: failure) { Task { await reload() } }
+            } else if !loaded { ProgressView() }
+            else if loaded && shown.isEmpty {
                 if search.isActive { ContentUnavailableView.search(text: search.query) }
                 else { ContentUnavailableView("No Artists", systemImage: "music.microphone") }
             }
@@ -48,18 +52,28 @@ struct ArtistsView: View {
             }
         }
         .navigationTitle("Artists")
-        .task(id: library.revision) {
-            let found = (try? await library.artists()) ?? []
+        .task(id: library.revision) { await reload() }
+    }
+
+    private func reload() async {
+        do {
+            let found = try await library.artists()
+            guard !Task.isCancelled else { return }
             if found != artists { artists = found }
             loaded = true
+            failure = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            if loaded && failure == nil { app.error = error.localizedDescription }
+            failure = error.localizedDescription
         }
     }
 
     private func count(_ total: Int) -> String { total == 1 ? "1 artist" : "\(total.formatted()) artists" }
 
     private func play(_ artist: ArtistSummary, shuffled: Bool) {
-        Task {
-            guard let tracks = try? await library.tracks(in: .artist(artist.id)) else { return }
+        app.perform {
+            let tracks = try await library.tracks(in: .artist(artist.id))
             app.play(tracks, from: nil, shuffled: shuffled)
         }
     }
@@ -111,6 +125,7 @@ struct AlbumsView<SearchField: View>: View {
     @SceneStorage("recentGridAnchor") private var recentAnchor: String?
     @State private var albums: [AlbumSummary] = []
     @State private var loaded = false
+    @State private var failure: String?
     @AppStorage("albumSort") private var sort: Sort = .artist
     /// A decade (1990 for the 1990s), or 0 for every album.
     @SceneStorage("albumDecade") private var decadeChoice = 0
@@ -144,7 +159,10 @@ struct AlbumsView<SearchField: View>: View {
         }
         .scrollPosition(id: recentlyAdded ? $recentAnchor : $albumAnchor, anchor: .top)
         .overlay {
-            if loaded && shown.isEmpty && search.isActive {
+            if let failure, !loaded {
+                LibraryLoadError(message: failure) { Task { await reload() } }
+            } else if !loaded { ProgressView() }
+            else if loaded && shown.isEmpty && search.isActive {
                 ContentUnavailableView.search(text: search.query)
             } else if loaded && albums.isEmpty {
                 ContentUnavailableView("No Albums", systemImage: "square.stack")
@@ -169,10 +187,20 @@ struct AlbumsView<SearchField: View>: View {
             }
         }
         .navigationTitle(recentlyAdded ? "Recently Added" : "Albums")
-        .task(id: library.revision) {
-            let found = (try? await library.albums()) ?? []
+        .task(id: library.revision) { await reload() }
+    }
+
+    private func reload() async {
+        do {
+            let found = try await library.albums()
+            guard !Task.isCancelled else { return }
             if found != albums { albums = found }
             loaded = true
+            failure = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            if loaded && failure == nil { app.error = error.localizedDescription }
+            failure = error.localizedDescription
         }
     }
 
@@ -211,5 +239,20 @@ struct AlbumsView<SearchField: View>: View {
 
     private func count(_ n: Int) -> String {
         n == 1 ? "1 album" : "\(n.formatted()) albums"
+    }
+}
+
+struct LibraryLoadError: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Couldn’t Load Music", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("Try Again", action: retry)
+        }
     }
 }

@@ -182,15 +182,15 @@ struct AlbumLink: View {
     }
 
     private func play(shuffled: Bool) {
-        Task {
-            guard let tracks = try? await library.tracks(in: .album(album.id)) else { return }
+        app.perform {
+            let tracks = try await library.tracks(in: .album(album.id))
             app.play(tracks, from: nil, shuffled: shuffled)
         }
     }
 
     private func enqueue(next: Bool) {
-        Task {
-            guard let tracks = try? await library.tracks(in: .album(album.id)) else { return }
+        app.perform {
+            let tracks = try await library.tracks(in: .album(album.id))
             app.enqueue(tracks, next: next)
         }
     }

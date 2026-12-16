@@ -119,8 +119,8 @@ struct ArtistPageView: View {
     }
 
     private func playAll(shuffled: Bool) {
-        Task {
-            guard let tracks = try? await library.tracks(in: .artist(artistID)) else { return }
+        app.perform {
+            let tracks = try await library.tracks(in: .artist(artistID))
             app.play(tracks, from: nil, shuffled: shuffled)
         }
     }

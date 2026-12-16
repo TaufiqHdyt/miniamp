@@ -275,7 +275,10 @@ final class AppState {
         }
         waitingToPlay = nil
         let playable = list.filter { !$0.track.isEvicted }
-        guard !playable.isEmpty else { return }
+        guard !playable.isEmpty else {
+            error = list.isEmpty ? "There are no songs to play." : "Download a song from the cloud before playing this collection."
+            return
+        }
         let index = start.flatMap { s in playable.firstIndex { $0.id == s.id } } ?? 0
         perform { [player] in
             // The queue keeps the shuffle setting; "Shuffle" turns it on and starts anywhere.
@@ -290,7 +293,10 @@ final class AppState {
     /// in iCloud are left out, as when playing a list. With nothing queued, they play.
     func enqueue(_ list: [TrackInfo], next: Bool) {
         let urls = list.filter { !$0.track.isEvicted }.map(\.track.url)
-        guard !urls.isEmpty else { return }
+        guard !urls.isEmpty else {
+            error = list.isEmpty ? "There are no songs to queue." : "Download a song from the cloud before adding it to the queue."
+            return
+        }
         perform { [player] in try await player.enqueue(urls, next: next) }
     }
 

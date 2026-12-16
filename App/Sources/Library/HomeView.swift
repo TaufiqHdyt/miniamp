@@ -9,6 +9,7 @@ struct HomeView: View {
     @Environment(\.pageSearch) private var search
     @State private var shelves = HomeShelves()
     @State private var loaded = false
+    @State private var failure: String?
 
     var body: some View {
         let recentlyPlayed = matching(shelves.recentlyPlayed)
@@ -32,11 +33,18 @@ struct HomeView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .overlay {
-            if loaded && search.isActive && recentlyPlayed.isEmpty && recentlyAdded.isEmpty && rediscover.isEmpty && topSongs.isEmpty {
+            if let failure, !loaded {
+                LibraryLoadError(message: failure) { Task { await reload() } }
+            } else if !loaded { ProgressView() }
+            else if loaded && search.isActive && recentlyPlayed.isEmpty && recentlyAdded.isEmpty && rediscover.isEmpty && topSongs.isEmpty {
                 ContentUnavailableView.search(text: search.query)
             } else if loaded && shelves.isEmpty {
-                ContentUnavailableView("No Music Yet", systemImage: "music.note.house",
-                                       description: Text("Add a music folder with File › Add Music Folder…"))
+                ContentUnavailableView {
+                    Label("No Music Yet", systemImage: "music.note.house")
+                } actions: {
+                    Button("Add Music Folder…") { app.run(.addFolder) }
+                    Button("Open Files…") { app.run(.open) }
+                }
             }
         }
         .navigationTitle("Home")
@@ -44,12 +52,25 @@ struct HomeView: View {
             // A scan changes the library many times a second; Home needn't keep up with each.
             if loaded { try? await Task.sleep(for: .seconds(1)) }
             guard !Task.isCancelled else { return }
-            if let found = try? await library.home(), found != shelves { shelves = found }
-            loaded = true
+            await reload()
         }
         // Plays are history, not library changes: read again when the song changes.
         .onChange(of: app.currentURL) {
-            Task { if let found = try? await library.home(), found != shelves { shelves = found } }
+            Task { await reload() }
+        }
+    }
+
+    private func reload() async {
+        do {
+            let found = try await library.home()
+            guard !Task.isCancelled else { return }
+            if found != shelves { shelves = found }
+            loaded = true
+            failure = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            if loaded && failure == nil { app.error = error.localizedDescription }
+            failure = error.localizedDescription
         }
     }
 
