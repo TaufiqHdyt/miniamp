@@ -35,6 +35,7 @@ final class SystemNowPlaying {
         on(center.stopCommand) { player in player.stop() }
         on(center.nextTrackCommand) { player in try await player.next() }
         on(center.previousTrackCommand) { player in try await player.previous() }
+        center.changePlaybackPositionCommand.isEnabled = true
         center.changePlaybackPositionCommand.addTarget { @Sendable [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             let time = event.positionTime
@@ -49,9 +50,19 @@ final class SystemNowPlaying {
         // @Sendable: the handler isn't tied to the main thread, in case the system calls it elsewhere.
         command.addTarget { @Sendable [weak self] _ in
             Task { @MainActor in
-                guard let app = self?.app else { return }
+                guard let self, let app = self.app else { return }
                 let player = app.player
-                app.perform { try await action(player) }
+                let before = player.state
+                do {
+                    try await action(player)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    app.error = String(describing: error)
+                }
+                // Control Center can send Play while already playing (or Pause
+                // while paused). No state change would wake the observer.
+                if player.state == before { self.update() }
             }
             return .success
         }
@@ -91,7 +102,7 @@ final class SystemNowPlaying {
             MPNowPlayingInfoPropertyPlaybackRate: player.state == .playing ? 1.0 : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             // Observed so a seek or a new track resends the playhead.
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: { _ = player.seekCount; return player.currentTime.seconds }(),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: { _ = player.seekCount; return player.exactTime.seconds }(),
         ]
         if let artist = current?.artist { info[MPMediaItemPropertyArtist] = artist }
         if let album = current?.album { info[MPMediaItemPropertyAlbumTitle] = album }
@@ -124,14 +135,9 @@ final class SystemNowPlaying {
             }
             guard let self, !Task.isCancelled else { return }
             entry = found
-            artwork = image.map(Self.artwork)
+            artwork = image.flatMap(NowPlayingArtwork.make)
             update()
         }
-    }
-
-    /// Nonisolated: the system calls the handler on a background thread.
-    nonisolated private static func artwork(_ image: NSImage) -> MPMediaItemArtwork {
-        MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
     }
 
     private struct LoadKey: Equatable {
