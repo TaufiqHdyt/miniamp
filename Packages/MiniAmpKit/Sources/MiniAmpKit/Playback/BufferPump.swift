@@ -35,6 +35,13 @@ final class BufferPump: @unchecked Sendable {
     private var rendered: AVAudioFramePosition = 0
     private var completions: [(end: AVAudioFramePosition, finish: @Sendable () -> Void)] = []
     private var polling = false
+    private var sampleRate = 0.0
+
+    /// Batch refills while the node has plenty of audio. Keep at least 750 ms
+    /// in reserve and check promptly near a segment boundary or a short tail.
+    static func pollDelay(buffered: Double, untilCompletion: Double) -> Double {
+        max(0.1, min(0.4, buffered - 0.75, untilCompletion))
+    }
     /// Frames scheduled since the reset, which keeps DoP markers alternating across tracks.
     private var emitted: Int64 = 0
 
@@ -70,30 +77,47 @@ final class BufferPump: @unchecked Sendable {
     /// Restart clock checks after a pause, including when the graph was
     /// prepared long before playback started.
     func resumePolling() {
-        queue.async { [weak self] in self?.poll() }
+        queue.async { [weak self] in
+            guard let self, !self.polling else { return }
+            // A pause can stop the timer before it accounts for the last burst.
+            // Refresh now so repeated short resumes cannot exhaust the buffer.
+            self.refresh()
+        }
     }
 
     // In manual real-time mode the node can keep rendering while .dataRendered
     // callbacks stop arriving. Refill and finish jobs from the same sample clock
     // as the playhead. Offline renders can run faster than any timer.
-    private func poll() {
+    private func poll(clockUnavailable: Bool = false) {
         guard !polling, !jobs.isEmpty || !completions.isEmpty else { return }
         polling = true
         let generation = self.generation
-        queue.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
+        let delay: Double
+        if !clockUnavailable, sampleRate > 0 {
+            let remaining = completions.first.map { Double($0.end - rendered) / sampleRate } ?? .infinity
+            delay = Self.pollDelay(buffered: Double(emitted - rendered) / sampleRate, untilCompletion: remaining)
+        } else {
+            delay = 0.1
+        }
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.generation == generation else { return }
             self.polling = false
-            guard self.node.isPlaying else { return }
-            if let time = self.node.lastRenderTime, time.isSampleTimeValid,
-               let position = self.node.playerTime(forNodeTime: time) {
-                self.rendered = max(self.rendered, min(position.sampleTime, self.emitted))
-                while let first = self.completions.first, first.end <= self.rendered {
-                    self.completions.removeFirst().finish()
-                }
-                self.fill()
-            } else {
-                self.poll()
+            self.refresh()
+        }
+    }
+
+    private func refresh() {
+        guard node.isPlaying else { return }
+        if let time = node.lastRenderTime, time.isSampleTimeValid,
+           let position = node.playerTime(forNodeTime: time) {
+            rendered = max(rendered, min(position.sampleTime, emitted))
+            while let first = completions.first, first.end <= rendered {
+                completions.removeFirst().finish()
             }
+            fill()
+        } else {
+            // Without a current clock reading the old buffer depth is unreliable.
+            poll(clockUnavailable: true)
         }
     }
 
@@ -141,6 +165,7 @@ final class BufferPump: @unchecked Sendable {
                 if let following = jobs.first { next = following.start }
             }
             if realtime {
+                sampleRate = buffer.format.sampleRate
                 if last { completions.append((emitted, job.onFinished)) }
                 node.scheduleBuffer(buffer, completionHandler: nil)
                 continue

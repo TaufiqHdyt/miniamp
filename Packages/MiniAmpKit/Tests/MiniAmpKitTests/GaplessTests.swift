@@ -84,6 +84,14 @@ import Testing
     /// Pull from the same real-time block as the device, without opening a speaker.
     @Test(arguments: [0, 11_025])
     func realtimeFLACContinuesPastStartup(start: Int) async throws {
+        try await checkRealtimeFLAC(start: start, repeatedPauses: false)
+    }
+
+    @Test func shortResumesDoNotDrainTheBuffer() async throws {
+        try await checkRealtimeFLAC(start: 0, repeatedPauses: true)
+    }
+
+    private func checkRealtimeFLAC(start: Int, repeatedPauses: Bool) async throws {
         var spec = TestAudio.flac44k16
         if start != 0 { spec.bits = 24 }
         let url = try TestAudio.write(spec, seconds: 3)
@@ -116,13 +124,21 @@ import Testing
         defer { engine.stop() }
         let render = engine.manualRenderingBlock
         // Simulate a prepared session left paused longer than the refill interval.
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(500))
         try node.startPlayback()
         scheduler.pump.resumePolling()
         let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512))
         buffer.frameLength = 512
         var collected = [[Float](), [Float]()]
-        for _ in 0..<180 {
+        for block in 0..<180 {
+            // Each burst is shorter than the initial refill delay. Pause long
+            // enough for the pending poll to exit before restarting the node.
+            if repeatedPauses, block > 0, block.isMultiple(of: 20) {
+                node.pause()
+                try await Task.sleep(for: .milliseconds(450))
+                try node.startPlayback()
+                scheduler.pump.resumePolling()
+            }
             let status = render(512, buffer.mutableAudioBufferList, nil)
             try #require(status == .success)
             for channel in 0..<2 {
@@ -198,6 +214,14 @@ import Testing
             #expect(actual.count == expected.count)
             #expect(Self.firstDifference(actual, expected) == nil)
         }
+    }
+
+    @Test func refillPollingBatchesOnlyWhenThereIsHeadroom() {
+        #expect(BufferPump.pollDelay(buffered: 1, untilCompletion: .infinity) == 0.25)
+        #expect(BufferPump.pollDelay(buffered: 2, untilCompletion: .infinity) == 0.4)
+        #expect(BufferPump.pollDelay(buffered: 2, untilCompletion: 0.15) == 0.15)
+        #expect(BufferPump.pollDelay(buffered: 0.2, untilCompletion: 0.2) == 0.1)
+        #expect(BufferPump.pollDelay(buffered: 1, untilCompletion: 0) == 0.1)
     }
 
     @Test func relaunchRestoresPositionWithoutStartingOrReschedulingAudio() async throws {
