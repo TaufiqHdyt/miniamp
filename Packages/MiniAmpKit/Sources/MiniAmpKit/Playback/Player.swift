@@ -298,7 +298,7 @@ public final class Player {
     }
 
     /// Reopens the last track paused. Folder grants must have been reopened by the library first.
-    public func restoreSession(_ session: Session) async throws {
+    public func restoreSession(_ session: Session, elapsed: Duration? = nil) async throws {
         guard queue.isEmpty, state == .stopped else { return }
         let resolved = session.bookmarks.compactMapValues { data in
             var stale = false
@@ -323,7 +323,8 @@ public final class Player {
         // the engine or schedule a segment until the user actually presses Play.
         let file = try TrackFile.open(url)
         duration = Self.time(file.length, file)
-        setPlayhead(session.elapsed >= duration ? .zero : max(.zero, session.elapsed), force: true)
+        let position = elapsed ?? session.elapsed
+        setPlayhead(position >= duration ? .zero : max(.zero, position), force: true)
         state = .paused
     }
 

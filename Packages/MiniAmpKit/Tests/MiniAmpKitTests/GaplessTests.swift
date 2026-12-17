@@ -224,6 +224,22 @@ import Testing
         #expect(BufferPump.pollDelay(buffered: 1, untilCompletion: 0) == 0.1)
     }
 
+    @Test func checkpointOverridesSavedTimeWithoutReplacingTheQueue() async throws {
+        let url = try TestAudio.write(TestAudio.flac44k16, seconds: 4)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let source = Player()
+        source.queue = PlayQueue([url, url], startAt: 1)
+        source.setPlayhead(.seconds(1), force: true)
+        let session = source.session()
+        for (elapsed, expected) in [(2.5, 2.5), (-1, 0), (4, 0)] {
+            let restored = Player()
+            try await restored.restoreSession(session, elapsed: .seconds(elapsed))
+            #expect(restored.queue.currentIndex == 1)
+            #expect(restored.exactTime == .seconds(expected))
+            #expect(!restored.engine.isRunning)
+        }
+    }
+
     @Test func relaunchRestoresPositionWithoutStartingOrReschedulingAudio() async throws {
         let url = try TestAudio.write(TestAudio.flac44k16, seconds: 4)
         defer { try? FileManager.default.removeItem(at: url) }

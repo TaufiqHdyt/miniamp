@@ -64,12 +64,16 @@ enum Preferences {
     // MARK: Playback session
 
     private static let playbackSessionKey = "playbackSession"
+    private static let playbackElapsedKey = "playbackElapsed"
 
     @MainActor
     static func restorePlaybackSession(on player: Player) async throws {
         guard let data = UserDefaults.standard.data(forKey: playbackSessionKey),
               let session = try? JSONDecoder().decode(Player.Session.self, from: data) else { return }
-        try await player.restoreSession(session)
+        let elapsed = UserDefaults.standard.data(forKey: playbackElapsedKey).flatMap {
+            try? JSONDecoder().decode(Duration.self, from: $0)
+        }
+        try await player.restoreSession(session, elapsed: elapsed)
     }
 
     @MainActor
@@ -81,23 +85,29 @@ enum Preferences {
                 if let player { savePlaybackSession(of: player) }
             }
         }
-        Task { @MainActor [weak player] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(15))
-                guard let player else { return }
-                if player.state == .playing { savePlaybackSession(of: player) }
-            }
-        }
     }
 
     @MainActor
     private static func observePlaybackSession(of player: Player) {
+        // Structural changes save the full queue. Between those events only the
+        // playhead changes, so avoid rebuilding bookmarks and encoding every URL.
+        let checkpoint = player.state == .playing ? Task { @MainActor [weak player] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(15), tolerance: .seconds(1)) }
+                catch { return }
+                guard !Task.isCancelled, let player, player.state == .playing else { return }
+                if let data = try? JSONEncoder().encode(player.exactTime) {
+                    UserDefaults.standard.set(data, forKey: playbackElapsedKey)
+                }
+            }
+        } : nil
         withObservationTracking {
             _ = player.queue
             _ = player.autoplayItems
             _ = player.state
             _ = player.seekCount
         } onChange: { [weak player] in
+            checkpoint?.cancel()
             Task { @MainActor in
                 guard let player else { return }
                 observePlaybackSession(of: player)
@@ -109,6 +119,7 @@ enum Preferences {
     @MainActor
     private static func savePlaybackSession(of player: Player) {
         guard player.state != .preparing, let data = try? JSONEncoder().encode(player.session()) else { return }
+        UserDefaults.standard.removeObject(forKey: playbackElapsedKey)
         UserDefaults.standard.set(data, forKey: playbackSessionKey)
     }
 
@@ -133,6 +144,6 @@ enum Preferences {
     }
 
     private static let excludedPrefixes = ["NS", "Apple", "com.apple."]
-    private static let testHooks: Set<String> = [playbackSessionKey, "libraryDatabase", "libraryFolder", "autoplay", "sidebar", "hog",
+    private static let testHooks: Set<String> = [playbackSessionKey, playbackElapsedKey, "libraryDatabase", "libraryFolder", "autoplay", "sidebar", "hog",
                                                   "sleepAtEndOfTrack", "logHangs"]
 }
