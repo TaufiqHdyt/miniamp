@@ -177,20 +177,24 @@ struct TrackTable: NSViewRepresentable {
                 let rows = IndexSet(tracks.indices.filter { selected.contains(tracks[$0].id) })
                 if rows != table.selectedRowIndexes { table.selectRowIndexes(rows, byExtendingSelection: false) }
             } else {
-                // Only the rows whose playing bars or download state changed.
-                var changed = IndexSet()
-                if playing != self.playing || isPlaying != self.isPlaying {
-                    for path in [self.playing, playing].compactMap({ $0 }) { changed.formUnion(rows(at: path)) }
-                }
-                if waiting != self.waiting {
-                    for id in waiting.symmetricDifference(self.waiting) {
-                        if let row = tracks.firstIndex(where: { $0.id == id }) { changed.insert(row) }
-                    }
-                }
+                // Offscreen cells pick up current state when created. Avoid scanning
+                // the library twice on every pause, resume or song change.
+                let oldPlaying = self.playing
+                let barsChanged = playingChanged || isPlaying != self.isPlaying
+                let changedDownloads = waiting.symmetricDifference(self.waiting)
                 self.playing = playing
                 self.isPlaying = isPlaying
                 self.waiting = waiting
-                for row in changed { refill(row: row, in: table) }
+                if barsChanged || !changedDownloads.isEmpty {
+                    table.enumerateAvailableRowViews { _, row in
+                        guard tracks.indices.contains(row) else { return }
+                        let info = tracks[row]
+                        if changedDownloads.contains(info.id) ||
+                            (barsChanged && (isCurrent(info) || info.track.path == oldPlaying)) {
+                            refill(row: row, in: table)
+                        }
+                    }
+                }
             }
 
             // Dragging up or down a playlist in its own order moves rows; elsewhere it selects
@@ -254,13 +258,6 @@ struct TrackTable: NSViewRepresentable {
         private func isCurrent(_ info: TrackInfo) -> Bool {
             guard let playing else { return false }
             return info.track.path.utf8.elementsEqual(playing.utf8)
-        }
-
-        /// The rows showing the file at `path`. Compares bytes: library paths are all NFC, and
-        /// String's Unicode-aware hashing and equality made a lookup table of 10,000 paths cost 22 ms.
-        private func rows(at path: String) -> IndexSet {
-            let bytes = Array(path.utf8)
-            return IndexSet(tracks.indices.filter { tracks[$0].track.path.utf8.elementsEqual(bytes) })
         }
 
         // MARK: Data source and delegate
@@ -784,6 +781,23 @@ private final class CloudStatusView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged),
+                name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
+        observe()
+    }
+
+    @objc private func visibilityChanged() { observe() }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        observation?.cancel()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
         observe()
     }
 
@@ -797,19 +811,25 @@ private final class CloudStatusView: NSView {
 
     private func observe(request: Bool = false) {
         observation?.cancel()
-        guard let url, window != nil else { return }
+        guard let url, window?.occlusionState.contains(.visible) == true,
+              !isHiddenOrHasHiddenAncestor else { return }
         if request || waiting { render(.downloading) }
         else if evicted { render(.remote) }
         else { render(.local) }
         observation = Task { [weak self, evicted] in
             try? await Task.sleep(for: .milliseconds(request ? 800 : 100))
+            var remoteDelay = 3
             while !Task.isCancelled {
                 guard let status = await CloudFiles.status(at: url, fallbackEvicted: evicted),
                       !Task.isCancelled, self != nil else { return }
                 self?.render(status)
                 // The library watcher refreshes local rows after eviction.
                 guard status == .remote || status == .downloading else { return }
-                try? await Task.sleep(for: .seconds(status == .remote ? 3 : 1))
+                // FSEvents reports completed downloads. Back off for unchanged
+                // cloud placeholders, but keep active downloads responsive.
+                let delay = status == .remote && self?.waiting != true ? remoteDelay : 1
+                remoteDelay = status == .remote ? min(30, remoteDelay * 2) : 3
+                try? await Task.sleep(for: .seconds(delay), tolerance: .milliseconds(250))
             }
         }
     }
