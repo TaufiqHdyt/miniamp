@@ -35,7 +35,6 @@ final class WidgetPublisher {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                self.schedule()
                 self.observe()
             }
         }
@@ -58,6 +57,7 @@ final class WidgetPublisher {
         var snapshot = NowPlayingSnapshot.empty
         if let url = player.queue.current {
             let entry = await QueueEntry.load([url], from: app.library)[url] ?? QueueEntry(fileName: url)
+            guard !Task.isCancelled, player.queue.current == url else { return }
             snapshot = NowPlayingSnapshot(title: entry.title, artist: entry.artist, album: entry.album,
                                           isPlaying: player.state == .playing, position: player.exactTime.seconds,
                                           positionDate: .now, duration: player.duration.seconds,
