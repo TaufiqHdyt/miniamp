@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 /// Files whose data lives only in the cloud: iCloud Drive with "Optimize Mac Storage", or any
 /// other File Provider (Dropbox, OneDrive, Google Drive) that offloads files. The file is still
@@ -15,6 +16,43 @@ public enum CloudFiles {
     public static func isEvicted(_ path: String) -> Bool {
         var info = Darwin.stat()
         return lstat(path, &info) == 0 && info.st_flags & datalessFlag != 0
+    }
+
+    public enum Status: Sendable {
+        case local, remote, downloading, downloaded
+
+        fileprivate static func read(_ path: String, fallback: Bool) -> Status {
+            let file = URL(fileURLWithPath: path)
+            let values = try? file.resourceValues(forKeys: [.isUbiquitousItemKey,
+                .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey])
+            if values?.ubiquitousItemIsDownloading == true { return .downloading }
+            if values?.ubiquitousItemDownloadingStatus == .notDownloaded || CloudFiles.isEvicted(path) {
+                return .remote
+            }
+            if values?.isUbiquitousItem == true { return .downloaded }
+            return values == nil && fallback ? .remote : .local
+        }
+    }
+
+    public static func status(at url: URL, fallbackEvicted: Bool) async -> Status? {
+        await readMetadata { Status.read(url.path, fallback: fallbackEvicted) }
+    }
+
+    // File Provider may wait indefinitely for an XPC reply. Never occupy a Swift
+    // cooperative worker per visible row, and skip queued reads for recycled rows.
+    static let metadataQueue = DispatchQueue(label: "dev.miniamp.cloud-metadata", qos: .utility)
+
+    static func readMetadata(_ read: @escaping @Sendable () -> Status) async -> Status? {
+        let cancelled = Mutex(false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                metadataQueue.async {
+                    continuation.resume(returning: cancelled.withLock { $0 } ? nil : read())
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
     }
 
     /// Runs `body` with downloads of offloaded files turned off for this thread, so a read of one

@@ -795,22 +795,6 @@ private final class CloudStatusView: NSView {
         observe()
     }
 
-    private enum Status: Sendable {
-        case local, remote, downloading, downloaded
-
-        nonisolated static func read(_ path: String, fallback: Bool) -> Status {
-            let file = URL(fileURLWithPath: path)
-            let values = try? file.resourceValues(forKeys: [.isUbiquitousItemKey,
-                .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey])
-            if values?.ubiquitousItemIsDownloading == true { return .downloading }
-            if values?.ubiquitousItemDownloadingStatus == .notDownloaded || CloudFiles.isEvicted(path) {
-                return .remote
-            }
-            if values?.isUbiquitousItem == true { return .downloaded }
-            return values == nil && fallback ? .remote : .local
-        }
-    }
-
     private func observe(request: Bool = false) {
         observation?.cancel()
         guard let url, window != nil else { return }
@@ -820,10 +804,8 @@ private final class CloudStatusView: NSView {
         observation = Task { [weak self, evicted] in
             try? await Task.sleep(for: .milliseconds(request ? 800 : 100))
             while !Task.isCancelled {
-                let status = await Task.detached(priority: .utility) {
-                    Status.read(url.path, fallback: evicted)
-                }.value
-                guard !Task.isCancelled, self != nil else { return }
+                guard let status = await CloudFiles.status(at: url, fallbackEvicted: evicted),
+                      !Task.isCancelled, self != nil else { return }
                 self?.render(status)
                 // The library watcher refreshes local rows after eviction.
                 guard status == .remote || status == .downloading else { return }
@@ -838,7 +820,7 @@ private final class CloudStatusView: NSView {
         observe(request: true)
     }
 
-    private func render(_ status: Status) {
+    private func render(_ status: CloudFiles.Status) {
         button.isHidden = status == .local || status == .downloading
         button.isEnabled = status == .remote
         if status == .downloading {
