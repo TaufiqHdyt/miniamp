@@ -6,7 +6,7 @@ extension Player {
     /// Opens the item at `position`, configures the device for it, and starts the graph.
     /// `keepDeviceRate` leaves the device at whatever rate it has (resampling if needed).
     func start(position p: Int, frame: AVAudioFramePosition, autoplay: Bool,
-                       keepDeviceRate: Bool = false) async throws {
+               keepDeviceRate: Bool = false, restoredTime: Duration? = nil) async throws {
         generation += 1
         let gen = generation
         playID += 1
@@ -62,6 +62,9 @@ extension Player {
                 return
             }
 
+            // DoP fallback can change the processing rate. Convert only once the
+            // final format is known, before scheduling the first audio buffer.
+            let frame = restoredTime.map { Self.restoredFrame($0, in: file) } ?? frame
             queue.move(toPosition: p)
             currentFile = file
             preloadedItem = nil
@@ -139,6 +142,11 @@ extension Player {
         currentFile = file
         preloadedItem = nil
         preloadAttempted = false
+        // Keep the device stream open, but don't let a render race node.stop(),
+        // scheduling or the first play call, even for a same-format replacement.
+        output.hold()
+        var renderBlock: AVAudioEngineManualRenderingBlock?
+        defer { output.release(render: renderBlock.map { block in { frames, data in block(frames, data, nil) == .success } }) }
         if file.processingFormat == node.outputFormat(forBus: 0) {
             resetScheduling()
             currentNodeStart = 0
@@ -146,9 +154,6 @@ extension Player {
             try node.startPlayback()
             return
         }
-        output.hold()
-        var renderBlock: AVAudioEngineManualRenderingBlock?
-        defer { output.release(render: renderBlock.map { block in { frames, data in block(frames, data, nil) == .success } }) }
         resetScheduling()
         engine.stop()
         Self.resetTimeline(engine)
@@ -209,11 +214,20 @@ extension Player {
         try output.configure(device: device, format: renderFormat, channelMap: map) { frames, data in
             renderBlock(frames, data, nil) == .success
         }
-        if autoplay {
-            try output.start()
-            try node.startPlayback()
-        }
+        if autoplay { try startOutput(output) }
         Self.log.debug("[\(id)] started; output unit on \(device.name, privacy: .public), \(autoplay ? "playing" : "paused", privacy: .public)")
+    }
+
+    /// The very first device callback can run inside AudioOutputUnitStart. Arm
+    /// the player first so it cannot pull from a paused node or an empty graph.
+    func startOutput(_ output: HALOutput) throws {
+        try node.startPlayback()
+        do {
+            try output.start()
+        } catch {
+            node.pause()
+            throw error
+        }
     }
 
     /// Opens `url` for playback on `device`. A DSD file goes as DoP when that's turned on and
@@ -261,6 +275,10 @@ extension Player {
 
     static func time(_ frames: AVAudioFramePosition, _ file: TrackFile) -> Duration {
         .seconds(Double(frames) / file.processingFormat.sampleRate)
+    }
+
+    static func restoredFrame(_ time: Duration, in file: TrackFile) -> AVAudioFramePosition {
+        min(max(frames(time, file), 0), max(0, file.length - 1))
     }
 
     static func frames(_ time: Duration, _ file: TrackFile) -> AVAudioFramePosition {

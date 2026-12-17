@@ -5,6 +5,24 @@ import CoreAudio
 import os
 import Synchronization
 
+/// Count only consecutive failed pulls from the engine, never quiet samples,
+/// intentional holds or device disconnects. The audio thread cannot log or restart I/O.
+final class RenderHealth: Sendable {
+    private let failedFrames = Atomic<Int>(0)
+
+    func failed(_ frames: UInt32) {
+        failedFrames.wrappingAdd(Int(frames), ordering: .relaxed)
+    }
+
+    func reset() {
+        failedFrames.store(0, ordering: .relaxed)
+    }
+
+    func stalled(at sampleRate: Double) -> Bool {
+        sampleRate > 0 && Double(failedFrames.load(ordering: .relaxed)) >= sampleRate * 0.25
+    }
+}
+
 /// An AUHAL output unit that miniamp owns, bound to one device, pulling audio from a render block.
 ///
 /// AVAudioEngine's own output node follows the system default device: when headphones are
@@ -37,6 +55,7 @@ final class HALOutput: @unchecked Sendable {
     private var deviceWatch: [ListenerRegistration] = []
     /// What's rendered, for a visualizer: after the EQ and the rest, before the app volume.
     let tap = SampleTap()
+    let health = RenderHealth()
 
     init() throws {
         var description = AudioComponentDescription(
@@ -109,6 +128,7 @@ final class HALOutput: @unchecked Sendable {
 
     func start() throws {
         guard !isRunning else { return }
+        health.reset()
         try check(AudioOutputUnitStart(unit), "Start output unit")
         isRunning = true
     }
@@ -187,12 +207,15 @@ final class HALOutput: @unchecked Sendable {
                     Self.misdirectedRenders.add(1, ordering: .relaxed)
                 }
                 if let render, render(frames, data) {
+                    health.reset()
+                    flags.pointee.remove(.unitRenderAction_OutputIsSilence)
                     if tap.isCapturing { tap.write(data, frames: Int(frames), hostTime: hostTime) }
                     let target = Float(bitPattern: gainBits.load(ordering: .relaxed))
                     Self.applyGain(from: appliedGain, to: target, data)
                     appliedGain = target
                     return
                 }
+                health.failed(frames)
             }
         }
         // Muted, held, no data, or a render error: output silence rather than whatever was in the buffers.

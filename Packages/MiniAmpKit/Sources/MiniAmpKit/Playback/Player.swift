@@ -183,6 +183,7 @@ public final class Player {
     @ObservationIgnored var generation = 0
     /// Counts start requests, for readable traces: "[3] open …" … "[3] stop".
     @ObservationIgnored var playID = 0
+    @ObservationIgnored private var recoveredPlayID: Int?
     @ObservationIgnored var currentFile: TrackFile?
     /// Node start time of the segment that's currently playing.
     @ObservationIgnored var currentNodeStart: AVAudioFramePosition = 0
@@ -317,12 +318,13 @@ public final class Player {
         restored.replaceItems(restored.items.map { resolved[$0] ?? $0 })
         autoplayItems = session.autoplayItems.intersection(restored.order)
         queue = restored
-        guard let position = queue.position else { return }
-        let restoreGeneration = generation + 1
-        try await start(position: position, frame: 0, autoplay: false)
-        if generation == restoreGeneration, state == .paused, session.elapsed > .zero {
-            seek(to: min(session.elapsed, duration))
-        }
+        guard let url = queue.current else { return }
+        // A restored queue has no live graph. Don't configure the device, start
+        // the engine or schedule a segment until the user actually presses Play.
+        let file = try TrackFile.open(url)
+        duration = Self.time(file.length, file)
+        setPlayhead(session.elapsed >= duration ? .zero : max(.zero, session.elapsed), force: true)
+        state = .paused
     }
 
     public func setShuffle(_ on: Bool) {
@@ -400,7 +402,7 @@ public final class Player {
     public func togglePlayPause() async throws {
         switch state {
         case .playing: pause()
-        case .paused: try resume()
+        case .paused: try await resume()
         case .stopped:
             if let position = queue.position { try await start(position: position, frame: 0, autoplay: true) }
         case .preparing: break
@@ -418,10 +420,18 @@ public final class Player {
         Self.log.debug("[\(self.playID)] pause at \(self.playhead.formatted(), privacy: .public)")
     }
 
-    public func resume() throws {
+    public func resume() async throws {
+        guard state == .paused else { return }
+        if currentFile == nil, let position = queue.position {
+            try await start(position: position, frame: 0, autoplay: true, restoredTime: playhead)
+            return
+        }
+        try resumePreparedOutput()
+    }
+
+    private func resumePreparedOutput() throws {
         guard state == .paused, let output else { return }
-        try output.start()
-        try node.startPlayback()
+        try startOutput(output)
         state = .playing
         startTicker()
         Self.log.debug("[\(self.playID)] resume")
@@ -445,10 +455,17 @@ public final class Player {
 
     /// Moves the playhead within the current track. Works while playing or paused.
     public func seek(to time: Duration) {
+        if state == .paused, currentFile == nil {
+            setPlayhead(min(max(time, .zero), duration), force: true)
+            seekCount += 1
+            return
+        }
         guard state == .playing || state == .paused, let file = currentFile, let item = queue.currentIndex else {
             return
         }
         let frame = min(max(Self.frames(time, file), 0), max(file.length - 1, 0))
+        output?.hold()
+        defer { output?.release() }
         resetScheduling()
         reservedTail = scheduleTrack(file, from: frame, item: item)
         currentNodeStart = 0
@@ -458,7 +475,10 @@ public final class Player {
         setPlayhead(Self.time(frame, file), force: true)
         seekCount += 1
         if state == .playing {
-            do { try node.startPlayback() } catch { Self.log.error("seek: \(error, privacy: .public)") }
+            do {
+                try node.startPlayback()
+                scheduler.pump.resumePolling()
+            } catch { Self.log.error("seek: \(error, privacy: .public)") }
         }
         Self.log.debug("[\(self.playID)] seek to \(self.playhead.formatted(), privacy: .public)")
     }
@@ -524,8 +544,8 @@ public final class Player {
         availableDevices = (try? AudioSystem.outputDevices()) ?? []
         let target = try? resolveDevice()
 
-        guard state == .playing || state == .paused, let active = outputDevice else {
-            if state == .stopped, let target {
+        guard currentFile != nil, state == .playing || state == .paused, let active = outputDevice else {
+            if state != .preparing, let target {
                 outputDevice = target
                 watchVolume(target)
             }
@@ -589,7 +609,7 @@ public final class Player {
     }
 
     private func restartInPlace(_ reason: String) async {
-        guard state == .playing || state == .paused else { return }
+        guard currentFile != nil, state == .playing || state == .paused else { return }
         Self.log.debug("\(reason, privacy: .public): restarting at current position")
         try? await restart(at: currentFrame(), autoplay: state == .playing)
     }
@@ -603,17 +623,19 @@ public final class Player {
     /// the displayed time changes, and a second is plenty for preloading the next track five
     /// seconds ahead. (It ticked every 250 ms, four wakeups a second, for the same display.)
     func startTicker() {
+        scheduler.pump.resumePolling()
         ticker?.cancel()
         ticker = Task { [weak self] in
+            var progress = PlaybackProgress()
             while !Task.isCancelled {
-                guard let delay = self?.tickAndDelay() else { return }
+                guard let delay = self?.tickAndDelay(&progress) else { return }
                 try? await Task.sleep(for: delay, tolerance: .milliseconds(50))
             }
         }
     }
 
-    private func tickAndDelay() -> Duration {
-        tick()
+    private func tickAndDelay(_ progress: inout PlaybackProgress) -> Duration {
+        tick(clockStalled: progress.stalled(at: scheduler.playedFrames))
         let attoseconds = playhead.components.attoseconds
         let toNextSecond = Duration.seconds(1) - .nanoseconds(attoseconds / 1_000_000_000)
         // A little past the boundary, so the next tick lands on the new second.
@@ -621,8 +643,25 @@ public final class Player {
     }
 
     /// Updates the position and opens the next track when the current one is nearly over.
-    private func tick() {
-        guard state == .playing, let (segment, frame) = scheduler.currentPosition() else { return }
+    private func tick(clockStalled: Bool) {
+        guard state == .playing else { return }
+        // Recover the same way as a manual pause/resume. Never follow a disconnected
+        // device to another output, or retry indefinitely on a broken audio graph.
+        if let output, clockStalled || output.health.stalled(at: output.tap.sampleRate),
+           let device = outputDevice, output.currentDevice == device.id, device.isAlive {
+            pause()
+            guard recoveredPlayID != playID else {
+                deviceWarning = "Audio rendering stopped. Check Audio Output and resume playback."
+                return
+            }
+            recoveredPlayID = playID
+            Self.log.notice("[\(self.playID)] playback stalled (clock stalled: \(clockStalled)), restarting output")
+            do { try resumePreparedOutput() } catch {
+                deviceWarning = "Couldn’t restart audio output. \(error.localizedDescription)"
+            }
+            return
+        }
+        guard let (segment, frame) = scheduler.currentPosition() else { return }
         if segment.nodeStart > currentNodeStart {
             // The render clock is past a gapless boundary; the completion callback may lag.
             advance(to: segment)
@@ -799,5 +838,21 @@ public final class Player {
         scopedURLs = []
         scopedFolder?.stopAccessingSecurityScopedResource()
         scopedFolder = nil
+    }
+}
+
+/// A stopped callback stream produces no render errors. Check the node clock
+/// independently of sample amplitudes so silent passages are still valid audio.
+struct PlaybackProgress {
+    private var frame: AVAudioFramePosition?
+    private var since: ContinuousClock.Instant?
+
+    mutating func stalled(at current: AVAudioFramePosition?, now: ContinuousClock.Instant = .now) -> Bool {
+        guard let since, frame == current else {
+            frame = current
+            self.since = now
+            return false
+        }
+        return now - since >= .seconds(1.5)
     }
 }

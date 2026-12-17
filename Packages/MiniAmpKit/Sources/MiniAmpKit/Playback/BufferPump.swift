@@ -1,15 +1,19 @@
 import AVFoundation
 import os
 
-/// Feeds a player node audio it can't read from a file itself (DSD), as buffers scheduled a
+/// Feeds a player node decoded audio and crossfades in order, as buffers scheduled a
 /// second or so ahead of what's rendering. It works on its own queue and refills from the
-/// node's completion callbacks, so a busy main thread doesn't starve playback.
+/// node's sample clock, so a busy main thread doesn't starve playback.
 ///
 /// Jobs play in the order they're appended, back to back. Nothing else may be scheduled on the
 /// node while a job is streaming, or it would play out of order.
 final class BufferPump: @unchecked Sendable {
     struct Job {
-        let decoder: DSDDecoder
+        enum Source {
+            case reader(any PCMReading)
+            case mix(AVAudioPCMBuffer)
+        }
+        let source: Source
         let start: AVAudioFramePosition
         let end: AVAudioFramePosition
         /// Called on the pump's queue once the job's last frame has been rendered.
@@ -28,8 +32,9 @@ final class BufferPump: @unchecked Sendable {
     private var jobs: [Job] = []
     private var next: AVAudioFramePosition = 0
     private var generation = 0
-    /// Frames scheduled and not yet rendered.
-    private var ahead: AVAudioFramePosition = 0
+    private var rendered: AVAudioFramePosition = 0
+    private var completions: [(end: AVAudioFramePosition, finish: @Sendable () -> Void)] = []
+    private var polling = false
     /// Frames scheduled since the reset, which keeps DoP markers alternating across tracks.
     private var emitted: Int64 = 0
 
@@ -53,34 +58,75 @@ final class BufferPump: @unchecked Sendable {
         queue.sync {
             generation += 1
             jobs = []
-            ahead = 0
+            polling = false
+            completions.removeAll()
+            rendered = 0
             emitted = 0
         }
     }
 
     var isIdle: Bool { queue.sync { jobs.isEmpty } }
 
+    /// Restart clock checks after a pause, including when the graph was
+    /// prepared long before playback started.
+    func resumePolling() {
+        queue.async { [weak self] in self?.poll() }
+    }
+
+    // In manual real-time mode the node can keep rendering while .dataRendered
+    // callbacks stop arriving. Refill and finish jobs from the same sample clock
+    // as the playhead. Offline renders can run faster than any timer.
+    private func poll() {
+        guard !polling, !jobs.isEmpty || !completions.isEmpty else { return }
+        polling = true
+        let generation = self.generation
+        queue.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
+            guard let self, self.generation == generation else { return }
+            self.polling = false
+            guard self.node.isPlaying else { return }
+            if let time = self.node.lastRenderTime, time.isSampleTimeValid,
+               let position = self.node.playerTime(forNodeTime: time) {
+                self.rendered = max(self.rendered, min(position.sampleTime, self.emitted))
+                while let first = self.completions.first, first.end <= self.rendered {
+                    self.completions.removeFirst().finish()
+                }
+                self.fill()
+            } else {
+                self.poll()
+            }
+        }
+    }
+
     private func fill() {
+        let realtime = node.engine?.manualRenderingMode == .realtime
+        defer { if realtime { poll() } }
         while let job = jobs.first {
-            let rate = job.decoder.processingFormat.sampleRate
-            guard ahead < AVAudioFramePosition(rate * Self.aheadSeconds) else { return }
-            let frames = AVAudioFrameCount(min(AVAudioFramePosition(Self.chunkFrames), job.end - next))
-            guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: job.decoder.processingFormat, frameCapacity: frames)
-            else {
-                jobs.removeFirst()
-                job.onFinished()
-                if let following = jobs.first { next = following.start }
-                continue
+            let buffer: AVAudioPCMBuffer
+            switch job.source {
+            case .mix(let mix):
+                buffer = mix
+            case .reader(let reader):
+                let format = reader.processingFormat
+                guard emitted - rendered < AVAudioFramePosition(format.sampleRate * Self.aheadSeconds) else { return }
+                let frames = AVAudioFrameCount(min(AVAudioFramePosition(Self.chunkFrames), job.end - next))
+                guard frames > 0, let chunk = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)
+                else {
+                    jobs.removeFirst()
+                    job.onFinished()
+                    if let following = jobs.first { next = following.start }
+                    continue
+                }
+                if reader.framePosition != next { reader.framePosition = next }
+                (reader as? DSDDecoder)?.markerOffset = emitted - next
+                let interval = Self.signposter.beginInterval("Audio chunk", "\(frames) frames")
+                do {
+                    try reader.read(into: chunk, frameCount: frames)
+                } catch {
+                    chunk.frameLength = 0
+                }
+                Self.signposter.endInterval("Audio chunk", interval)
+                buffer = chunk
             }
-            job.decoder.framePosition = next
-            job.decoder.markerOffset = emitted - next
-            let interval = Self.signposter.beginInterval("DSD chunk", "\(frames) frames")
-            do {
-                try job.decoder.read(into: buffer, frameCount: frames)
-            } catch {
-                buffer.frameLength = 0
-            }
-            Self.signposter.endInterval("DSD chunk", interval)
             if buffer.frameLength == 0 {
                 // Unreadable: end the job here rather than spin.
                 next = job.end
@@ -88,12 +134,16 @@ final class BufferPump: @unchecked Sendable {
             }
             let count = AVAudioFramePosition(buffer.frameLength)
             next += count
-            ahead += count
             emitted += count
             let last = next >= job.end
             if last {
                 jobs.removeFirst()
                 if let following = jobs.first { next = following.start }
+            }
+            if realtime {
+                if last { completions.append((emitted, job.onFinished)) }
+                node.scheduleBuffer(buffer, completionHandler: nil)
+                continue
             }
             let generation = self.generation
             let finished = last ? job.onFinished : nil
@@ -101,7 +151,7 @@ final class BufferPump: @unchecked Sendable {
                 guard let self else { return }
                 self.queue.async {
                     guard generation == self.generation else { return }
-                    self.ahead -= count
+                    self.rendered += count
                     finished?()
                     self.fill()
                 }

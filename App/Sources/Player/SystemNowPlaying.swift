@@ -28,7 +28,7 @@ final class SystemNowPlaying {
         let center = MPRemoteCommandCenter.shared()
         on(center.togglePlayPauseCommand) { player in try await player.togglePlayPause() }
         on(center.playCommand) { player in
-            if player.state == .paused { try player.resume() }
+            if player.state == .paused { try await player.resume() }
             else if player.state == .stopped { try await player.togglePlayPause() }
         }
         on(center.pauseCommand) { player in player.pause() }

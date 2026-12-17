@@ -81,6 +81,158 @@ import Testing
         #expect(now.frame == fileB.length)
     }
 
+    /// Pull from the same real-time block as the device, without opening a speaker.
+    @Test(arguments: [0, 11_025])
+    func realtimeFLACContinuesPastStartup(start: Int) async throws {
+        var spec = TestAudio.flac44k16
+        if start != 0 { spec.bits = 24 }
+        let url = try TestAudio.write(spec, seconds: 3)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = try TrackFile.open(url)
+        let reference = try TestAudio.decodeAll(url)
+        let engine = AVAudioEngine()
+        let node = AVAudioPlayerNode()
+        engine.attach(node)
+        let format = file.processingFormat
+        try engine.enableManualRenderingMode(.realtime, format: format, maximumFrameCount: 4096)
+        try Player.connectBitPerfect(node, in: engine, format: format)
+        let scheduler = TrackScheduler(node: node)
+        if start == 0 {
+            scheduler.append(file, token: 0)
+        } else {
+            // A prepared mix must wait for outgoing chunks still in the pump.
+            // Use the original samples so any reordering shows up in the comparison.
+            scheduler.append(file, from: AVAudioFramePosition(start), to: 66_150, token: 0)
+            let mix = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096))
+            let reader = try AVAudioFile(forReading: url)
+            reader.framePosition = 66_150
+            try reader.read(into: mix)
+            scheduler.append(mix, standingFor: file, from: 66_150, token: 1)
+            scheduler.append(file, from: 66_150 + AVAudioFramePosition(mix.frameLength), token: 1, continues: true)
+        }
+        #expect(!scheduler.pump.isIdle)
+        engine.prepare()
+        try engine.start()
+        defer { engine.stop() }
+        let render = engine.manualRenderingBlock
+        // Simulate a prepared session left paused longer than the refill interval.
+        try await Task.sleep(for: .milliseconds(200))
+        try node.startPlayback()
+        scheduler.pump.resumePolling()
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512))
+        buffer.frameLength = 512
+        var collected = [[Float](), [Float]()]
+        for _ in 0..<180 {
+            let status = render(512, buffer.mutableAudioBufferList, nil)
+            try #require(status == .success)
+            for channel in 0..<2 {
+                collected[channel] += UnsafeBufferPointer(start: buffer.floatChannelData![channel], count: 512)
+            }
+            // Pull at a real device's cadence so the pump can refill.
+            try await Task.sleep(for: .seconds(512 / format.sampleRate))
+        }
+        for channel in 0..<2 {
+            // A real-time player can start one or more I/O cycles after play().
+            // Match the reference prefix rather than treating a zero sample as a gap.
+            let expected = Array(Self.samples(reference, channel: channel).dropFirst(start))
+            let offset = try #require((0..<4096).first { index in
+                collected[channel][index...].starts(with: expected.prefix(8))
+            })
+            #expect(collected[channel].prefix(offset).allSatisfy { $0 == 0 })
+            #expect(Self.firstDifference(Array(collected[channel].dropFirst(offset)), expected) == nil)
+        }
+    }
+
+    @Test func frozenClockRequiresSustainedLackOfProgress() {
+        let now = ContinuousClock.now
+        var progress = PlaybackProgress()
+        func stalled(at frame: AVAudioFramePosition?, now: ContinuousClock.Instant) -> Bool {
+            progress.stalled(at: frame, now: now)
+        }
+        #expect(!stalled(at: nil, now: now))
+        #expect(stalled(at: nil, now: now + .seconds(2)))
+        #expect(!stalled(at: 512, now: now + .seconds(3)))
+        #expect(!stalled(at: 512, now: now + .seconds(4)))
+        #expect(stalled(at: 512, now: now + .seconds(5)))
+        #expect(!stalled(at: 1024, now: now + .seconds(6)))
+    }
+
+    @Test func outputStallRequiresConsecutiveFailedFrames() {
+        let health = RenderHealth()
+        health.failed(11_024)
+        #expect(!health.stalled(at: 44_100))
+        health.reset()
+        health.failed(1)
+        #expect(!health.stalled(at: 44_100))
+        health.failed(11_024)
+        #expect(health.stalled(at: 44_100))
+        #expect(!health.stalled(at: 48_000))
+        health.reset()
+        #expect(!health.stalled(at: 44_100))
+        #expect(!health.stalled(at: 0))
+    }
+
+    /// A quick change after resuming a paused session must keep producing actual
+    /// samples beyond the first second, even when the render clock looks healthy.
+    @Test func quickTrackChangeAndResumeKeepRendering() throws {
+        let url = try TestAudio.write(TestAudio.flac44k16, seconds: 4)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let reference = try TestAudio.decodeAll(url)
+        let first = try TrackFile.open(url)
+        let rig = try Rig(format: first.processingFormat)
+        rig.scheduler.append(first, from: 11_025, token: 0)
+        try rig.start()
+        defer { rig.engine.stop() }
+        _ = try rig.render(22_050)
+        rig.scheduler.reset()
+        let next = try TrackFile.open(url)
+        rig.scheduler.append(next, token: 1)
+        try rig.node.startPlayback()
+        let before = try rig.render(66_150)
+        rig.node.pause()
+        try rig.node.startPlayback()
+        let after = try rig.render(66_150)
+        for channel in 0..<2 {
+            let expected = Array(Self.samples(reference, channel: channel).prefix(132_300))
+            let actual = before[channel] + after[channel]
+            #expect(actual.count == expected.count)
+            #expect(Self.firstDifference(actual, expected) == nil)
+        }
+    }
+
+    @Test func relaunchRestoresPositionWithoutStartingOrReschedulingAudio() async throws {
+        let url = try TestAudio.write(TestAudio.flac44k16, seconds: 4)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let source = Player()
+        source.queue = PlayQueue([url, url], startAt: 1)
+        source.setPlayhead(.seconds(1), force: true)
+        let data = try JSONEncoder().encode(source.session())
+        let player = Player()
+        try await player.restoreSession(JSONDecoder().decode(Player.Session.self, from: data))
+        #expect(player.state == .paused)
+        #expect(player.queue.currentIndex == 1)
+        #expect(player.exactTime == .seconds(1))
+        #expect(!player.engine.isRunning)
+        #expect(player.scheduler.segments.isEmpty)
+        player.seek(to: .seconds(1.5))
+        #expect(player.exactTime == .seconds(1.5))
+        #expect(player.scheduler.segments.isEmpty)
+
+        let file = try TrackFile.open(url)
+        let start = Player.restoredFrame(player.exactTime, in: file)
+        #expect(start == 66_150)
+        let rig = try Rig(format: file.processingFormat)
+        rig.scheduler.append(file, from: start, token: 1)
+        try rig.start()
+        defer { rig.engine.stop() }
+        let audio = try rig.render(88_200)
+        let decoded = try TestAudio.decodeAll(url)
+        for channel in 0..<2 {
+            let expected = Self.samples(decoded, channel: channel).dropFirst(Int(start)).prefix(88_200)
+            #expect(Self.firstDifference(audio[channel], Array(expected)) == nil)
+        }
+    }
+
     @Test func seekStartsAtRequestedFrame() throws {
         let url = try TestAudio.write(TestAudio.flac44k16, seconds: 0.5)
         defer { try? FileManager.default.removeItem(at: url) }

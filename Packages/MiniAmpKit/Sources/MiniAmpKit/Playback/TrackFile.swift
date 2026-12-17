@@ -32,7 +32,7 @@ final class TrackFile {
     let kind: Kind
     let processingFormat: AVAudioFormat
     let length: AVAudioFramePosition
-    /// Set for PCM files: the node reads these itself.
+    /// PCM source for the real-time buffer pump or offline segment rendering.
     let audioFile: AVAudioFile?
     /// Set for DSD files: the scheduler streams these through a BufferPump.
     let dsd: DSDFile?

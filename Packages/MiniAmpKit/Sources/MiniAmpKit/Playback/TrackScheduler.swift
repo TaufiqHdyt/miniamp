@@ -23,7 +23,9 @@ final class TrackScheduler {
     }
 
     let node: AVAudioPlayerNode
-    /// Streams DSD tracks, which the node can't read itself.
+    /// Keep real-time decoding off the node's asynchronous file reader. A successful
+    /// render can advance its clock even when that reader has run out of samples.
+    private var streamsBuffers: Bool { node.engine?.manualRenderingMode == .realtime }
     let pump: BufferPump
     private(set) var segments: [Segment] = []
     private var scheduledEnd: AVAudioFramePosition = 0
@@ -72,11 +74,13 @@ final class TrackScheduler {
         let finished: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in self?.finished(nodeStart: nodeStart, session: session) }
         }
-        if let audioFile = file.audioFile {
+        if let audioFile = file.audioFile, streamsBuffers {
+            pump.append(.init(source: .reader(audioFile), start: start, end: end, onFinished: finished))
+        } else if let audioFile = file.audioFile {
             node.scheduleSegment(audioFile, startingFrame: start, frameCount: AVAudioFrameCount(frames), at: nil,
                                  completionCallbackType: .dataRendered) { _ in finished() }
         } else if let decoder = try? file.makeDSDDecoder() {
-            pump.append(BufferPump.Job(decoder: decoder, start: start, end: end, onFinished: finished))
+            pump.append(BufferPump.Job(source: .reader(decoder), start: start, end: end, onFinished: finished))
         } else {
             return nil
         }
@@ -96,8 +100,14 @@ final class TrackScheduler {
                               continues: continues)
         let session = self.session
         let nodeStart = segment.nodeStart
-        node.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataRendered) { [weak self] _ in
+        let finished: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in self?.finished(nodeStart: nodeStart, session: session) }
+        }
+        if streamsBuffers {
+            // Queue the mix behind any outgoing chunks still waiting to be decoded.
+            pump.append(.init(source: .mix(buffer), start: 0, end: frames, onFinished: finished))
+        } else {
+            node.scheduleBuffer(buffer, completionCallbackType: .dataRendered) { _ in finished() }
         }
         segments.append(segment)
         scheduledEnd += frames
