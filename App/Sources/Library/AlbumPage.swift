@@ -153,9 +153,13 @@ struct AlbumLink: View {
     let album: AlbumSummary
     var subtitle: Subtitle = .artist
     var width: CGFloat? = 160
+    var onOpen: (() -> Void)?
 
     var body: some View {
-        NavigationLink(value: LibraryDestination.album(album.id, title: album.title)) {
+        Button {
+            onOpen?()
+            app.show(.album(album.id, title: album.title))
+        } label: {
             ArtworkTile(title: album.title, subtitle: subtitleText, artworkKey: album.artworkKey,
                         artwork: library.artwork) { play(shuffled: false) }
                 .frame(width: width)

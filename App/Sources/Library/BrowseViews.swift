@@ -39,6 +39,7 @@ struct ArtistsView: View {
     @Environment(\.pageSearch) private var search
     @AppStorage("artistGridSize") private var size: GridSize = .medium
     @SceneStorage("artistGridAnchor") private var anchor: String?
+    @SceneStorage("selectedArtist") private var selected: String?
     @State private var artists: [ArtistSummary] = []
     @State private var loaded = false
     @State private var failure: String?
@@ -49,9 +50,13 @@ struct ArtistsView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: size.albumWidth - 24, maximum: size.albumWidth + 26), spacing: Theme.Spacing.l)],
                       spacing: Theme.Spacing.page) {
                 ForEach(shown) { artist in
-                    NavigationLink(value: LibraryDestination.artist(artist.id, name: artist.name)) {
+                    Button {
+                        selected = String(artist.id)
+                        app.show(.artist(artist.id, name: artist.name))
+                    } label: {
                         ArtistTile(artist: artist, artwork: library.artwork)
                     }
+                    .gridSelection(selected == String(artist.id))
                     .id(String(artist.id))
                     .buttonStyle(.plain)
                     .contextMenu {
@@ -156,6 +161,8 @@ struct AlbumsView<SearchField: View>: View {
     @AppStorage("albumGridSize") private var size: GridSize = .medium
     @SceneStorage("albumGridAnchor") private var albumAnchor: String?
     @SceneStorage("recentGridAnchor") private var recentAnchor: String?
+    @SceneStorage("selectedAlbum") private var selected: String?
+    @SceneStorage("selectedRecentAlbum") private var selectedRecent: String?
     @State private var albums: [AlbumSummary] = []
     @State private var loaded = false
     @State private var failure: String?
@@ -183,7 +190,11 @@ struct AlbumsView<SearchField: View>: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: size.albumWidth, maximum: size.albumWidth + 66), spacing: Theme.Spacing.l)],
                       spacing: Theme.Spacing.xl) {
                 ForEach(shown) { album in
-                    AlbumLink(app: app, library: library, album: album, width: nil)
+                    AlbumLink(app: app, library: library, album: album, width: nil, onOpen: {
+                        if recentlyAdded { selectedRecent = String(album.id) }
+                        else { selected = String(album.id) }
+                    })
+                        .gridSelection((recentlyAdded ? selectedRecent : selected) == String(album.id))
                         .id(String(album.id))
                 }
             }
@@ -288,5 +299,18 @@ struct LibraryLoadError: View {
         } actions: {
             Button("Try Again", action: retry)
         }
+    }
+}
+
+private extension View {
+    func gridSelection(_ selected: Bool) -> some View {
+        overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: Theme.Radius.large)
+                    .inset(by: -4).stroke(Color.accentColor, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
