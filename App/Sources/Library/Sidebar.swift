@@ -67,6 +67,7 @@ struct Sidebar: View {
     @AppStorage("sidebarFavorites") private var favorites = true
     @AppStorage("sidebarAdded") private var added = true
     @AppStorage("sidebarPlayed") private var played = true
+    @AppStorage("sidebarPlaylists") private var showPlaylists = true
     @AppStorage("sidebarTools") private var tools = true
     @State private var editing: SmartList?
     @State private var deletingSmart: SmartList?
@@ -84,29 +85,14 @@ struct Sidebar: View {
                 if added { Label("Recently Added", systemImage: "calendar.badge.plus").tag(SidebarItem.added) }
                 if played { Label("Recently Played", systemImage: "clock").tag(SidebarItem.played) }
             }
-            if library != nil {
+            if showPlaylists, library != nil {
                 Section {
                     ForEach(app.playlists) { playlist in
                         PlaylistRow(app: app, playlist: playlist)
                             .tag(SidebarItem.playlist(playlist.id))
-                            .contextMenu {
-                                Button("Play") { app.play(playlist: playlist.id) }
-                                Button("Shuffle") { app.play(playlist: playlist.id, shuffled: true) }
-                                Button("Play Next") { app.play(playlist: playlist.id, enqueueNext: true) }
-                                Button("Play Last") { app.play(playlist: playlist.id, enqueueNext: false) }
-                                Divider()
-                                Button("Rename") { app.renamingPlaylist = playlist.id }
-                                Button("Export as M3U8…") { app.exportPlaylist(playlist) }
-                                Divider()
-                                Button("Delete Playlist…", role: .destructive) { deleting = playlist }
-                            }
                     }
                     ForEach(app.smartLists) { list in
                         Label(list.name, systemImage: "gearshape").tag(SidebarItem.smart(list.id))
-                            .contextMenu {
-                                Button("Edit Rules…") { editing = list }
-                                Button("Delete Smart Playlist…", role: .destructive) { deletingSmart = list }
-                            }
                     }
                     Button("New Smart Playlist…", systemImage: "plus.circle") { editing = SmartList() }
                         .buttonStyle(.plain).selectionDisabled()
@@ -123,13 +109,37 @@ struct Sidebar: View {
                     Label(SidebarItem.duplicates.title, systemImage: "square.on.square").tag(SidebarItem.duplicates)
                 }
             }
-            Menu("Customize Sidebar", systemImage: "slider.horizontal.3") {
+        }
+        .contextMenu(forSelectionType: SidebarItem.self) { items in
+            if case .playlist(let id) = items.first,
+               let playlist = app.playlists.first(where: { $0.id == id }) {
+                Button("Play") { app.play(playlist: playlist.id) }
+                Button("Shuffle") { app.play(playlist: playlist.id, shuffled: true) }
+                Button("Play Next") { app.play(playlist: playlist.id, enqueueNext: true) }
+                Button("Play Last") { app.play(playlist: playlist.id, enqueueNext: false) }
+                Divider()
+                Button("Rename") { app.renamingPlaylist = playlist.id }
+                Button("Export as M3U8…") { app.exportPlaylist(playlist) }
+                Divider()
+                Button("Delete Playlist…", role: .destructive) { deleting = playlist }
+                Divider()
+            } else if case .smart(let id) = items.first,
+                      let list = app.smartLists.first(where: { $0.id == id }) {
+                Button("Edit Rules…") { editing = list }
+                Button("Delete Smart Playlist…", role: .destructive) { deletingSmart = list }
+                Divider()
+            }
+            Section("Customize Sidebar") {
                 Toggle("Favorites", isOn: $favorites)
                 Toggle("Recently Added", isOn: $added)
                 Toggle("Recently Played", isOn: $played)
+                Toggle("Playlists", isOn: $showPlaylists)
                 Toggle("Library Tools", isOn: $tools)
             }
-            .menuStyle(.borderlessButton).selectionDisabled()
+        }
+        .onChange(of: app.renamingPlaylist) {
+            // New playlists created with ⌘N need their inline name field.
+            if app.renamingPlaylist != nil { showPlaylists = true }
         }
         .sheet(item: $editing) { SmartListEditor(app: app, list: $0) }
         .confirmationDialog("Delete Smart Playlist?", isPresented: Binding(
