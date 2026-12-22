@@ -39,7 +39,7 @@ struct TrackListView: View {
     private var sort: TrackSort {
         get {
             if isSongsPage, !songsSort.isEmpty {
-                return SortStorage.decode(songsSort)["songs"] ?? .albumOrder
+                return SortStorage.songs(songsSort)
             }
             return SortStorage.decode(savedSorts)[sortKey] ?? (inPlaylist ? TrackSort(.playlistOrder) : .albumOrder)
         }
@@ -156,26 +156,4 @@ private struct LoadKey: Equatable {
     var query: TrackQuery
     var revision: Int
     var retry: Int
-}
-
-/// "songs=title:1;album=albumOrder:1", for saved table preferences.
-private enum SortStorage {
-    static func decode(_ text: String) -> [String: TrackSort] {
-        var sorts: [String: TrackSort] = [:]
-        for entry in text.split(separator: ";") {
-            let parts = entry.split(separator: "=", maxSplits: 1)
-            guard parts.count == 2 else { continue }
-            let value = parts[1].split(separator: ":")
-            guard value.count == 2, value[1] == "1" || value[1] == "0",
-                  let column = TrackSort.Column(rawValue: String(value[0])) else { continue }
-            sorts[String(parts[0])] = TrackSort(column, ascending: value[1] == "1")
-        }
-        return sorts
-    }
-
-    static func encode(_ sorts: [String: TrackSort]) -> String {
-        sorts.sorted { $0.key < $1.key }
-            .map { "\($0.key)=\($0.value.column.rawValue):\($0.value.ascending ? 1 : 0)" }
-            .joined(separator: ";")
-    }
 }
