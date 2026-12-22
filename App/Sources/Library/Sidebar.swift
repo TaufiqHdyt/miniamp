@@ -4,10 +4,14 @@ import SwiftUI
 /// What the sidebar can show.
 enum SidebarItem: Hashable, RawRepresentable {
     case home, songs, artists, albums, stats, duplicates
+    case favorites, added, played, smart(UUID)
     case playlist(Int64)
 
     init?(rawValue: String) {
         switch rawValue {
+        case "favorites": self = .favorites
+        case "added": self = .added
+        case "played": self = .played
         case "home": self = .home
         case "songs": self = .songs
         case "artists": self = .artists
@@ -15,6 +19,10 @@ enum SidebarItem: Hashable, RawRepresentable {
         case "stats": self = .stats
         case "duplicates": self = .duplicates
         default:
+            if rawValue.hasPrefix("smart:"), let id = UUID(uuidString: String(rawValue.dropFirst(6))) {
+                self = .smart(id)
+                return
+            }
             guard rawValue.hasPrefix("playlist:"), let id = Int64(rawValue.dropFirst(9)) else { return nil }
             self = .playlist(id)
         }
@@ -22,6 +30,10 @@ enum SidebarItem: Hashable, RawRepresentable {
 
     var title: String {
         switch self {
+        case .favorites: "Favorites"
+        case .added: "Recently Added"
+        case .played: "Recently Played"
+        case .smart: "Smart Playlist"
         case .home: "Home"
         case .songs: "Songs"
         case .albums: "Albums"
@@ -34,6 +46,10 @@ enum SidebarItem: Hashable, RawRepresentable {
 
     var rawValue: String {
         switch self {
+        case .favorites: "favorites"
+        case .added: "added"
+        case .played: "played"
+        case .smart(let id): "smart:\(id)"
         case .home: "home"
         case .songs: "songs"
         case .artists: "artists"
@@ -48,6 +64,12 @@ enum SidebarItem: Hashable, RawRepresentable {
 struct Sidebar: View {
     let app: AppState
     @Binding var selection: SidebarItem?
+    @AppStorage("sidebarFavorites") private var favorites = true
+    @AppStorage("sidebarAdded") private var added = true
+    @AppStorage("sidebarPlayed") private var played = true
+    @AppStorage("sidebarTools") private var tools = true
+    @State private var editing: SmartList?
+    @State private var deletingSmart: SmartList?
     @State private var deleting: PlaylistSummary?
     private var library: Library? { app.library }
 
@@ -58,6 +80,9 @@ struct Sidebar: View {
                 Label(SidebarItem.songs.title, systemImage: "music.note").tag(SidebarItem.songs)
                 Label(SidebarItem.albums.title, systemImage: "square.stack").tag(SidebarItem.albums)
                 Label(SidebarItem.artists.title, systemImage: "music.microphone").tag(SidebarItem.artists)
+                if favorites { Label("Favorites", systemImage: "heart").tag(SidebarItem.favorites) }
+                if added { Label("Recently Added", systemImage: "clock.badge.plus").tag(SidebarItem.added) }
+                if played { Label("Recently Played", systemImage: "clock").tag(SidebarItem.played) }
             }
             if library != nil {
                 Section {
@@ -76,6 +101,15 @@ struct Sidebar: View {
                                 Button("Delete Playlist…", role: .destructive) { deleting = playlist }
                             }
                     }
+                    ForEach(app.smartLists) { list in
+                        Label(list.name, systemImage: "gearshape").tag(SidebarItem.smart(list.id))
+                            .contextMenu {
+                                Button("Edit Rules…") { editing = list }
+                                Button("Delete Smart Playlist…", role: .destructive) { deletingSmart = list }
+                            }
+                    }
+                    Button("New Smart Playlist…", systemImage: "plus.circle") { editing = SmartList() }
+                        .buttonStyle(.plain).selectionDisabled()
                     // Always last: makes another, by click or by dropping songs on it.
                     NewPlaylistRow(app: app)
                         .selectionDisabled()
@@ -83,11 +117,29 @@ struct Sidebar: View {
                     Text("Playlists")
                 }
             }
-            Section("Library Tools") {
-                Label(SidebarItem.stats.title, systemImage: "chart.bar.xaxis").tag(SidebarItem.stats)
-                Label(SidebarItem.duplicates.title, systemImage: "square.on.square").tag(SidebarItem.duplicates)
+            if tools {
+                Section("Library Tools") {
+                    Label(SidebarItem.stats.title, systemImage: "chart.bar.xaxis").tag(SidebarItem.stats)
+                    Label(SidebarItem.duplicates.title, systemImage: "square.on.square").tag(SidebarItem.duplicates)
+                }
             }
+            Menu("Customize Sidebar", systemImage: "slider.horizontal.3") {
+                Toggle("Favorites", isOn: $favorites)
+                Toggle("Recently Added", isOn: $added)
+                Toggle("Recently Played", isOn: $played)
+                Toggle("Library Tools", isOn: $tools)
+            }
+            .menuStyle(.borderlessButton).selectionDisabled()
         }
+        .sheet(item: $editing) { SmartListEditor(app: app, list: $0) }
+        .confirmationDialog("Delete Smart Playlist?", isPresented: Binding(
+            get: { deletingSmart != nil }, set: { if !$0 { deletingSmart = nil } }), presenting: deletingSmart
+        ) { list in
+            Button("Delete", role: .destructive) {
+                app.smartLists.removeAll { $0.id == list.id }
+                if selection == .smart(list.id) { selection = .songs }
+            }
+        } message: { _ in Text("The songs stay in your library.") }
         .listStyle(.sidebar)
         .focusable(false)
         .scrollContentBackground(.hidden)

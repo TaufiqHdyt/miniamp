@@ -15,6 +15,7 @@ import os
 public final class PlayHistory {
     public nonisolated static let threshold: Duration = .seconds(30)
 
+    public var onRecorded: (() -> Void)?
     private let player: Player
     private let database: AppDatabase
     private var session: Session?
@@ -116,6 +117,7 @@ public final class PlayHistory {
                     try Plays.record(url, playedAt: startedAt, listened: listened, $0)
                 }
                 if session.playId != nil {
+                    self.onRecorded?()
                     Self.log.debug("played \(url.lastPathComponent, privacy: .public)")
                 }
             } catch {

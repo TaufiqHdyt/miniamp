@@ -205,11 +205,15 @@ struct AlbumsView<SearchField: View>: View {
     let library: Library
     @Binding var showsSidebar: Bool
     var recentlyAdded = false
+    var recentlyPlayed = false
+    private var recent: Bool { recentlyAdded || recentlyPlayed }
     @ViewBuilder let searchField: () -> SearchField
     @Environment(\.pageSearch) private var search
     @AppStorage("albumGridSize") private var size: GridSize = .medium
     @SceneStorage("albumGridAnchor") private var albumAnchor: String?
     @SceneStorage("recentGridAnchor") private var recentAnchor: String?
+    @SceneStorage("playedGridAnchor") private var playedAnchor: String?
+    @SceneStorage("selectedPlayedAlbum") private var selectedPlayed: String?
     @SceneStorage("selectedAlbum") private var selected: String?
     @SceneStorage("selectedRecentAlbum") private var selectedRecent: String?
     @State private var albums: [AlbumSummary] = []
@@ -219,11 +223,12 @@ struct AlbumsView<SearchField: View>: View {
     @AppStorage("albumSort") private var sort: Sort = .artist
     /// A decade (1990 for the 1990s), or 0 for every album.
     @SceneStorage("albumDecade") private var decadeChoice = 0
-    private var decade: Int? { recentlyAdded || decadeChoice == 0 ? nil : decadeChoice }
+    private var decade: Int? { recent || decadeChoice == 0 ? nil : decadeChoice }
 
     private var shown: [AlbumSummary] {
         let byDecade = decade.map { d in albums.filter { $0.year.map { $0 / 10 * 10 == d } ?? false } } ?? albums
         let filtered = search.isActive ? byDecade.filter(search.matches) : byDecade
+        if recentlyPlayed { return filtered }
         switch recentlyAdded ? .recentlyAdded : sort {
         case .artist: return filtered
         case .title: return filtered.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -241,10 +246,11 @@ struct AlbumsView<SearchField: View>: View {
                       spacing: Theme.Spacing.xl) {
                 ForEach(shown) { album in
                     AlbumLink(app: app, library: library, album: album, width: nil, selecting: bulk.active, onSelect: { bulk.toggle(album.id) }, onOpen: {
-                        if recentlyAdded { selectedRecent = String(album.id) }
+                        if recentlyPlayed { selectedPlayed = String(album.id) }
+                        else if recentlyAdded { selectedRecent = String(album.id) }
                         else { selected = String(album.id) }
                     })
-                        .gridSelection(bulk.active ? bulk.ids.contains(album.id) : (recentlyAdded ? selectedRecent : selected) == String(album.id))
+                        .gridSelection(bulk.active ? bulk.ids.contains(album.id) : (recentlyPlayed ? selectedPlayed : recentlyAdded ? selectedRecent : selected) == String(album.id))
                         .id(String(album.id))
                 }
             }
@@ -257,7 +263,7 @@ struct AlbumsView<SearchField: View>: View {
         }
         .onChange(of: search.query) { bulk.ids.removeAll() }
         .onChange(of: decadeChoice) { bulk.ids.removeAll() }
-        .scrollPosition(id: recentlyAdded ? $recentAnchor : $albumAnchor, anchor: .top)
+        .scrollPosition(id: recentlyPlayed ? $playedAnchor : recentlyAdded ? $recentAnchor : $albumAnchor, anchor: .top)
         .overlay {
             if let failure, !loaded {
                 LibraryLoadError(message: failure) { Task { await reload() } }
@@ -265,13 +271,13 @@ struct AlbumsView<SearchField: View>: View {
             else if loaded && shown.isEmpty && search.isActive {
                 ContentUnavailableView.search(text: search.query)
             } else if loaded && albums.isEmpty {
-                ContentUnavailableView("No Albums", systemImage: "square.stack")
+                ContentUnavailableView(recentlyPlayed ? "No Recently Played Albums" : "No Albums", systemImage: "square.stack")
             } else if loaded && shown.isEmpty, let decade {
                 ContentUnavailableView("No Albums from the \(String(decade))s", systemImage: "square.stack")
             }
         }
         .toolbar {
-            if app.libraryPath.isEmpty {
+            if !recent && app.libraryPath.isEmpty {
                 ToolbarItem(placement: .navigation) {
                     LibraryToolbarNavigation(title: "Albums", count: loaded ? count(shown.count) : nil,
                                              showsSidebar: $showsSidebar)
@@ -287,13 +293,13 @@ struct AlbumsView<SearchField: View>: View {
                 }
             }
         }
-        .navigationTitle(recentlyAdded ? "Recently Added" : "Albums")
-        .task(id: library.revision) { await reload() }
+        .navigationTitle(recentlyAdded ? "Recently Added" : recentlyPlayed ? "Recently Played" : "Albums")
+        .task(id: [library.revision, recentlyPlayed ? app.playHistoryRevision : 0]) { await reload() }
     }
 
     private func reload() async {
         do {
-            let found = try await library.albums()
+            let found = try await recentlyPlayed ? library.recentlyPlayedAlbums() : library.albums()
             guard !Task.isCancelled else { return }
             if found != albums { albums = found }
             loaded = true

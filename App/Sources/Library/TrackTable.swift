@@ -433,6 +433,8 @@ struct TrackTable: NSViewRepresentable {
             }
             menu.addItem(.separator())
             if let app = config?.app, app.library != nil {
+                let favorite = app.favoriteAction(chosen)
+                menu.addItem(item(favorite.title, favorite.run))
                 let local = chosen.filter { !$0.track.isEvicted }
                 let info = item("Get Info…") { app.editTags(of: local) }
                 info.keyEquivalent = "i"

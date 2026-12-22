@@ -31,11 +31,16 @@ public struct ArtistPage: Sendable, Equatable {
 extension LibraryQueries {
     static let shelfSize = 20
 
+    private static let lastPlayed = "(SELECT max(play.playedAt) FROM play JOIN track AS t ON t.id = play.trackId WHERE t.albumId = album.id)"
+
+    static func recentlyPlayedAlbums(_ db: Database, limit: Int? = nil) throws -> [AlbumSummary] {
+        return try albumSummaries(db, where: "\(lastPlayed) IS NOT NULL", order: "\(lastPlayed) DESC", limit: limit)
+    }
+
     public static func home(now: Date = Date(), _ db: Database) throws -> HomeShelves {
         var shelves = HomeShelves()
         shelves.recentlyAdded = try albumSummaries(db, order: "addedAt DESC, album.id DESC", limit: shelfSize)
-        let lastPlayed = "(SELECT max(play.playedAt) FROM play JOIN track AS t ON t.id = play.trackId WHERE t.albumId = album.id)"
-        shelves.recentlyPlayed = try albumSummaries(db, where: "\(lastPlayed) IS NOT NULL", order: "\(lastPlayed) DESC", limit: shelfSize)
+        shelves.recentlyPlayed = try recentlyPlayedAlbums(db, limit: shelfSize)
 
         let monthAgo = now.addingTimeInterval(-30 * 86_400)
         shelves.topThisMonth = try TrackInfo.fetchAll(db, sql: TrackInfo.selectSQL + """

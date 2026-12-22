@@ -35,6 +35,8 @@ public struct PlaylistSummary: Sendable, Hashable, Identifiable, FetchableRecord
 /// Which tracks a list shows.
 public enum TrackScope: Sendable, Hashable {
     case all
+    case favorites
+    case smart(SmartRules)
     /// Tracks by the artist, or on an album the artist owns, shared credits included.
     case artist(Int64)
     case album(Int64)
@@ -183,6 +185,23 @@ extension LibraryQueries {
         switch scope {
         case .all:
             break
+        case .favorites:
+            conditions.append("track.id IN (SELECT trackId FROM favorite)")
+        case .smart(let rules):
+            if !rules.artist.isEmpty {
+                conditions.append("instr(lower(artist.name), lower(:credit)) > 0")
+                _ = arguments.append(contentsOf: ["credit": rules.artist])
+            }
+            if !rules.genre.isEmpty {
+                conditions.append("instr(lower(track.genre), lower(:genre)) > 0")
+                _ = arguments.append(contentsOf: ["genre": rules.genre])
+            }
+            if let year = rules.minimumYear {
+                conditions.append("track.year >= :year")
+                _ = arguments.append(contentsOf: ["year": year])
+            }
+            if rules.downloadedOnly { conditions.append("track.isEvicted = 0") }
+            if rules.favoritesOnly { conditions.append("track.id IN (SELECT trackId FROM favorite)") }
         case .artist(let id):
             conditions.append("""
                 (track.artistId IN (SELECT creditId FROM artistCredit WHERE artistId = :id)

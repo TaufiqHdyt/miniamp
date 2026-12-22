@@ -22,6 +22,18 @@ final class AppState {
     var addingFolder = false
     var error: String?
     var playHistoryRevision = 0
+    var favorites: Set<Int64> = []
+    var smartLists = SmartList.saved() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(smartLists), forKey: "smartLists") }
+    }
+
+    func favoriteAction(_ tracks: [TrackInfo]) -> (title: String, run: @MainActor @Sendable () -> Void) {
+        let ids = Set(tracks.compactMap(\.track.id))
+        let add = !ids.isSubset(of: favorites)
+        return (add ? "Add to Favorites" : "Remove from Favorites", { [self] in
+            perform { [self] in try await library?.setFavorite(ids, enabled: add) }
+        })
+    }
 
     /// Whether the main window is on screen: the position is only updated while it shows.
     var mainWindowVisible = true { didSet { player.updatesPosition = mainWindowVisible } }
@@ -153,6 +165,7 @@ final class AppState {
         widgetPublisher = WidgetPublisher(app: self)
         if let library {
             playHistory = PlayHistory(player: player, database: library.database)
+            playHistory?.onRecorded = { [weak self] in self?.playHistoryRevision += 1 }
             // A primary-key read, on the main actor as each track starts (gapless needs it
             // before the boundary, with no time to wait).
             let database = library.database
@@ -345,7 +358,10 @@ final class AppState {
 
     func reloadPlaylists() async {
         guard let library else { return }
-        do { playlists = try await library.playlists() } catch { self.error = "\(error)" }
+        do {
+            playlists = try await library.playlists()
+            favorites = try await library.favoriteIDs()
+        } catch { self.error = "\(error)" }
     }
 
     /// Creates a playlist (holding `tracks`, if any), shows it, and starts editing its name.

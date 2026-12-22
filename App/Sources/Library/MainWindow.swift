@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 struct MainWindow: View {
     @Bindable var app: AppState
     @AppStorage("showsLibrarySidebar") private var showsSidebar = true
-    @SceneStorage("sidebarSelection") private var selection: SidebarItem = .songs
+    @AppStorage("lastLibraryPage") private var selection: SidebarItem = .songs
     @State private var searches: [SearchPage: String] = [:]
     @State private var searchFocusRequest: Int?
     @Environment(\.openWindow) private var openWindow
@@ -146,6 +146,9 @@ struct MainWindow: View {
         if case .playlist(let id) = selection {
             return app.playlists.first { $0.id == id }?.name ?? selection.title
         }
+        if case .smart(let id) = selection {
+            return app.smartLists.first { $0.id == id }?.name ?? selection.title
+        }
         return selection.title
     }
 
@@ -217,6 +220,18 @@ struct MainWindow: View {
     @ViewBuilder
     private func page(_ library: Library) -> some View {
         switch selection {
+        case .favorites:
+            TrackListView(app: app, library: library, scope: .favorites, title: "Favorites")
+        case .added, .played:
+            AlbumsView(app: app, library: library, showsSidebar: $showsSidebar,
+                       recentlyAdded: selection == .added, recentlyPlayed: selection == .played) { EmptyView() }
+                .id(selection)
+        case .smart(let id):
+            if let list = app.smartLists.first(where: { $0.id == id }) {
+                TrackListView(app: app, library: library, scope: .smart(list.rules), title: list.name).id(id)
+            } else {
+                ContentUnavailableView("Smart Playlist Unavailable", systemImage: "gearshape")
+            }
         case .home:
             HomeView(app: app, library: library)
         case .songs:

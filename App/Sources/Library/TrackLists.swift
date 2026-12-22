@@ -24,12 +24,14 @@ struct TrackListView: View {
     private var inPlaylist: Bool { playlist != nil }
     private var isSongsPage: Bool { if case .all = scope { true } else { false } }
     private var query: TrackQuery { TrackQuery(scope: scope, sort: sort, text: search.query) }
-    private var matchesSearch: Bool { shown?.text == search.query }
+    private var matchesSearch: Bool { shown?.text == search.query && shown?.scope == scope }
     private static let emptyRows = TrackRows()
 
     private var sortKey: String {
         switch scope {
         case .all: "songs"
+        case .favorites: "favorites"
+        case .smart: "smart"
         case .artist: "artist"
         case .album: "album"
         case .playlist: "playlist"
@@ -81,6 +83,11 @@ struct TrackListView: View {
                 } else if matchesSearch && tracks.isEmpty {
                     if search.isActive {
                         ContentUnavailableView.search(text: search.query)
+                    } else if scope == .favorites {
+                        ContentUnavailableView("No Favorites", systemImage: "heart",
+                                               description: Text("Right-click a song and choose Add to Favorites."))
+                    } else if case .smart = scope {
+                        ContentUnavailableView("No Songs Match These Rules", systemImage: "music.note.list")
                     } else if library.folders.isEmpty {
                         ContentUnavailableView {
                             Label("No Music Yet", systemImage: "music.note")

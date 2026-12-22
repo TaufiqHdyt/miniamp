@@ -141,6 +141,26 @@ public final class Library {
         try await database.writer.read { try LibraryQueries.artistPage(id, $0) }
     }
 
+    public func recentlyPlayedAlbums() async throws -> [AlbumSummary] {
+        try await database.writer.read { db in
+            try LibraryQueries.recentlyPlayedAlbums(db)
+        }
+    }
+
+    public func favoriteIDs() async throws -> Set<Int64> {
+        try await database.writer.read { try Set(Int64.fetchAll($0, sql: "SELECT trackId FROM favorite")) }
+    }
+
+    public func setFavorite(_ ids: Set<Int64>, enabled: Bool) async throws {
+        try await database.writer.write { db in
+            for id in ids {
+                try db.execute(sql: enabled ? "INSERT OR IGNORE INTO favorite VALUES (?)" : "DELETE FROM favorite WHERE trackId = ?",
+                               arguments: [id])
+            }
+        }
+        revision += 1
+    }
+
     public func playlists() async throws -> [PlaylistSummary] {
         try await database.writer.read { try LibraryQueries.playlists($0) }
     }

@@ -48,7 +48,7 @@ struct HomeView: View {
             }
         }
         .navigationTitle("Home")
-        .task(id: library.revision) {
+        .task(id: [library.revision, app.playHistoryRevision]) {
             // A scan changes the library many times a second; Home needn't keep up with each.
             if loaded { try? await Task.sleep(for: .seconds(1)) }
             guard !Task.isCancelled else { return }

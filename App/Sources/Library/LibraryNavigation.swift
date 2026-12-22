@@ -204,6 +204,8 @@ struct TrackMenuItems: View {
         Button("Play Next") { app.enqueue(tracks, next: true) }.disabled(local.isEmpty)
         Button("Play Last") { app.enqueue(tracks, next: false) }.disabled(local.isEmpty)
         Divider()
+        let favorite = app.favoriteAction(tracks)
+        Button(favorite.title, action: favorite.run)
         Button("Get Info…") { app.editTags(of: local) }.disabled(local.isEmpty)
         Menu("Add to Playlist") {
             Button("New Playlist from Selection") { app.newPlaylist(with: tracks) }

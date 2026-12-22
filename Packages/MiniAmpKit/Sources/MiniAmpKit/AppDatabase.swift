@@ -45,6 +45,9 @@ public final class AppDatabase: Sendable {
         m.registerMigration("v10", migrate: Schema.v10)
         m.registerMigration("v11", migrate: Schema.v11)
         m.registerMigration("v12", migrate: Schema.v12)
+        m.registerMigration("v13") { db in
+            try db.execute(sql: "CREATE TABLE favorite (trackId INTEGER PRIMARY KEY REFERENCES track(id) ON DELETE CASCADE)")
+        }
         return m
     }
 
