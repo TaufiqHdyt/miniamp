@@ -42,10 +42,10 @@ struct PlayerBar: View {
                             .playerBarIcon(active: app.showsUpNext)
                     }
                     .buttonStyle(.plain)
-                    .focusable(false)
+                    .focusable(true)
                     .accessibilityLabel(app.showsUpNext ? "Back to the Library" : "Queue")
                     .accessibilityAddTraits(app.showsUpNext ? .isSelected : [])
-                    .help(app.showsUpNext ? "Back to the Library (⌘2)" : "Queue (⌘2)")
+                    .help("\(app.showsUpNext ? "Back to the Library" : "Queue") (\(AppAction.queue.keys(in: app)))")
                     VolumeButton(player: player)
                     if app.sleepTimer.isActive { SleepTimerButton(timer: app.sleepTimer) }
                     MoreMenu(app: app)
@@ -104,7 +104,7 @@ private struct NowPlayingSummary: View {
                     .elevation(.hairline)
             }
             .buttonStyle(.plain)
-            .focusable(false)
+            .focusable(true)
             .disabled(entry == nil)
             .accessibilityLabel(coverAction)
             .help("\(coverAction) (\(AppAction.nowPlaying.keys(in: app)))")

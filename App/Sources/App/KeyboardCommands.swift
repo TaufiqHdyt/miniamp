@@ -327,7 +327,7 @@ extension AppState {
     }
 }
 
-/// Preset keys are local to the main player window. Editors and panels keep their own keys.
+/// Preset keys are local to the main and mini player windows. Editors and panels keep their own keys.
 struct WindowKeyboard: NSViewRepresentable {
     let app: AppState
 
@@ -365,9 +365,8 @@ struct WindowKeyboard: NSViewRepresentable {
             navigationStartedAt = nil
             guard let app, let key = event.charactersIgnoringModifiers else { return false }
             let modifiers = event.modifierFlags.intersection(CustomShortcut.modifierMask)
-            if (key == "\t" || key == "\u{19}"), modifiers.subtracting([.control, .shift]).isEmpty {
-                return true
-            }
+            // Leave Tab and Backtab to the native focus loop.
+            if key == "\t" || key == "\u{19}" { return false }
             if key.lowercased() == "f", modifiers == .command, AppAction.find.isEnabled(in: app) {
                 if !event.isARepeat { app.run(.find) }
                 return true

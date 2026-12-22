@@ -22,11 +22,12 @@ struct QualityBadge: View {
                 .fixedSize()
                 icon
             }
-            .frame(minHeight: Theme.Control.compact)
+            .frame(minWidth: Theme.Control.compact, minHeight: Theme.Control.compact)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focusable(false)
+        .focusable(true)
+        .accessibilityHint("Show signal path details")
         .help("\(title)\n\n\(headline)")
         .popover(isPresented: $showsDetails, arrowEdge: .top) {
             SignalDetails(path: path, headline: headline, title: title)
