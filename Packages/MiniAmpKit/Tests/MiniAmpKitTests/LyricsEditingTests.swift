@@ -215,7 +215,7 @@ import Testing
         let folder = try TestFolder()
         let audio = try Data(contentsOf: TestAudio.mp3Fixture)
         // A described USLT and a SYLT, neither of them plain LYRICS.
-        var uslt = Data([3]) + Data("eng".utf8) + Data("desc".utf8) + Data([0]) + Data("Described words".utf8)
+        let uslt = Data([3]) + Data("eng".utf8) + Data("desc".utf8) + Data([0]) + Data("Described words".utf8)
         let mp3 = try folder.write(ID3.tag([("TIT2", "Kept")], raw: [("USLT", uslt), ("SYLT", Self.sylt(["Synced": 1000]))]) + audio,
                                    to: "a.mp3")
         #expect(await LocalLyrics.find(for: mp3) != nil)

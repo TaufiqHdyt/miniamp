@@ -87,7 +87,7 @@ import Testing
         #expect(try db.writer.read { try Duplicates.find($0) }.first?.id == group.id)
         try db.writer.write { try Duplicates.dismiss(group, $0) }
         // A third copy turns up: the group is new, so it's back.
-        try db.writer.write { d in try track("Song", artist: "Band", ms: 200_500, d) }
+        try db.writer.write { d in _ = try track("Song", artist: "Band", ms: 200_500, d) }
         #expect(try db.writer.read { try Duplicates.find($0) }.first?.entries.count == 3)
     }
 

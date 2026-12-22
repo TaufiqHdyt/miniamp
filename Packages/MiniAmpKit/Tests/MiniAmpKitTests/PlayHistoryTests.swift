@@ -31,7 +31,7 @@ import Testing
         let folder = try TestFolder()
         let url = folder.url.appendingPathComponent("a.flac")
         try db.writer.write { d in
-            try SchemaTests.insertTrack("A", artist: "Band", album: nil, path: folder.canonical("a.flac"), d)
+            _ = try SchemaTests.insertTrack("A", artist: "Band", album: nil, path: folder.canonical("a.flac"), d)
         }
         try folder.flac("a.flac")
         let at = Date(timeIntervalSince1970: 1_000_000)

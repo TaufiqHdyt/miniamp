@@ -649,16 +649,16 @@ import Testing
         #expect(try db.writer.read { try LyricsTiming.offset(for: url, $0) } == .zero)
         #expect(try db.writer.write { try LyricsTiming.setOffset(.milliseconds(-300), for: url, $0) })
         #expect(try db.writer.read { try LyricsTiming.offset(for: url, $0) } == .milliseconds(-300))
-        try db.writer.write { try LyricsTiming.setOffset(.milliseconds(500), for: url, $0) }
+        #expect(try db.writer.write { try LyricsTiming.setOffset(.milliseconds(500), for: url, $0) })
         #expect(try db.writer.read { try LyricsTiming.offset(for: url, $0) } == .milliseconds(500))
         // Zero removes the row.
-        try db.writer.write { try LyricsTiming.setOffset(.zero, for: url, $0) }
+        #expect(try db.writer.write { try LyricsTiming.setOffset(.zero, for: url, $0) })
         #expect(try db.writer.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM lyricsTiming") } == 0)
         // Outside the library there's nowhere to keep it.
         let elsewhere = URL(fileURLWithPath: "/elsewhere.flac")
         #expect(try db.writer.write { try LyricsTiming.setOffset(.seconds(1), for: elsewhere, $0) } == false)
         // It goes with the track.
-        try db.writer.write { try LyricsTiming.setOffset(.seconds(1), for: url, $0) }
+        #expect(try db.writer.write { try LyricsTiming.setOffset(.seconds(1), for: url, $0) })
         try db.writer.write { try $0.execute(sql: "DELETE FROM track") }
         #expect(try db.writer.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM lyricsTiming") } == 0)
     }
