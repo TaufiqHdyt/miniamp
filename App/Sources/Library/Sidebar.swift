@@ -81,7 +81,7 @@ struct Sidebar: View {
                 Label(SidebarItem.albums.title, systemImage: "square.stack").tag(SidebarItem.albums)
                 Label(SidebarItem.artists.title, systemImage: "music.microphone").tag(SidebarItem.artists)
                 if favorites { Label("Favorites", systemImage: "heart").tag(SidebarItem.favorites) }
-                if added { Label("Recently Added", systemImage: "clock.badge.plus").tag(SidebarItem.added) }
+                if added { Label("Recently Added", systemImage: "calendar.badge.plus").tag(SidebarItem.added) }
                 if played { Label("Recently Played", systemImage: "clock").tag(SidebarItem.played) }
             }
             if library != nil {
