@@ -3,6 +3,21 @@ import Testing
 @testable import MiniAmpKit
 
 struct CloudMetadataTests {
+    @Test(.timeLimit(.minutes(1)))
+    func unavailableDownloadReportsTheFileAndAllowsRetry() async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".flac")
+        for _ in 0..<2 {
+            let (messages, continuation) = AsyncStream<String>.makeStream()
+            CloudFiles.startDownloading(url) { message in
+                continuation.yield(message)
+                continuation.finish()
+            }
+            var iterator = messages.makeAsyncIterator()
+            let message = await iterator.next()
+            #expect(message?.contains(url.lastPathComponent) == true)
+        }
+    }
+
     @Test func stalledProviderDoesNotBlockOtherTasksOrReadRecycledRows() async {
         let gate = DispatchSemaphore(value: 0)
         let (started, signal) = AsyncStream<Void>.makeStream()
