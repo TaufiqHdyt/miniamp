@@ -14,6 +14,8 @@ struct AlbumPageView: View {
     /// Whose other albums `more` are: the album's lead artist.
     @State private var moreBy = ""
     @State private var loaded = false
+    @State private var failure: String?
+    @State private var retry = 0
 
     var body: some View {
         let shown = search.isActive ? tracks.filter(search.matches) : tracks
@@ -40,10 +42,13 @@ struct AlbumPageView: View {
             }
         }
         .overlay {
-            if loaded && album == nil { ContentUnavailableView("This album is no longer in the library", systemImage: "square.stack") }
+            if let failure, !loaded {
+                LibraryLoadError(message: failure) { retry += 1 }
+            } else if !loaded { ProgressView() }
+            else if album == nil { ContentUnavailableView("This album is no longer in the library", systemImage: "square.stack") }
         }
         .navigationTitle(album?.title ?? initialTitle ?? "Album")
-        .task(id: library.revision) { await load() }
+        .task(id: [library.revision, retry]) { await load() }
     }
 
     private func header(_ album: AlbumSummary, songs tracks: [TrackInfo]) -> some View {
@@ -116,6 +121,7 @@ struct AlbumPageView: View {
     }
 
     private func load() async {
+        failure = nil
         do {
             let found = try await library.album(albumID)
             guard !Task.isCancelled else { return }
@@ -139,7 +145,9 @@ struct AlbumPageView: View {
                 more = []
             }
         } catch {
-            if !Task.isCancelled { app.error = "\(error)" }
+            guard !Task.isCancelled else { return }
+            if loaded { app.error = error.localizedDescription }
+            else { failure = error.localizedDescription }
         }
     }
 }

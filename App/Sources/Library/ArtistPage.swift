@@ -11,6 +11,9 @@ struct ArtistPageView: View {
     @Environment(\.pageSearch) private var search
     @State private var page: ArtistPage?
     @State private var loaded = false
+    @State private var failure: String?
+    @State private var retry = 0
+    @State private var searchFailure: (query: String, message: String)?
     @State private var songMatches: (query: String, tracks: [TrackInfo])?
 
     var body: some View {
@@ -32,7 +35,9 @@ struct ArtistPageView: View {
                             ForEach(appearances) { AlbumLink(app: app, library: library, album: $0) }
                         }
                     }
-                    if search.isActive && songs.isEmpty && albums.isEmpty && appearances.isEmpty {
+                    if search.isActive, let searchFailure, searchFailure.query == search.query {
+                        LibraryLoadError(message: searchFailure.message) { retry += 1 }
+                    } else if search.isActive && songs.isEmpty && albums.isEmpty && appearances.isEmpty {
                         if songMatches?.query == search.query {
                             ContentUnavailableView.search(text: search.query)
                         } else {
@@ -45,10 +50,14 @@ struct ArtistPageView: View {
             }
         }
         .overlay {
-            if loaded && page == nil { ContentUnavailableView("This artist is no longer in the library", systemImage: "music.microphone") }
+            if let failure, !loaded {
+                LibraryLoadError(message: failure) { retry += 1 }
+            } else if !loaded { ProgressView() }
+            else if page == nil { ContentUnavailableView("This artist is no longer in the library", systemImage: "music.microphone") }
         }
         .navigationTitle(page?.artist.name ?? initialName)
-        .task(id: SearchKey(query: search.query, revision: library.revision)) {
+        .task(id: SearchKey(query: search.query, revision: library.revision, retry: retry)) {
+            searchFailure = nil
             let query = search.query
             guard !query.isEmpty else { return }
             do {
@@ -57,18 +66,20 @@ struct ArtistPageView: View {
                 if !Task.isCancelled { songMatches = (query, tracks) }
             } catch {
                 guard !Task.isCancelled else { return }
-                songMatches = (query, [])
-                app.error = error.localizedDescription
+                searchFailure = (query, error.localizedDescription)
             }
         }
-        .task(id: library.revision) {
+        .task(id: [library.revision, retry]) {
+            failure = nil
             do {
                 let found = try await library.artistPage(artistID)
                 guard !Task.isCancelled else { return }
                 page = found
                 loaded = true
             } catch {
-                if !Task.isCancelled { app.error = "\(error)" }
+                guard !Task.isCancelled else { return }
+                if loaded { app.error = error.localizedDescription }
+                else { failure = error.localizedDescription }
             }
         }
     }
@@ -92,6 +103,7 @@ struct ArtistPageView: View {
     private struct SearchKey: Equatable {
         let query: String
         let revision: Int
+        let retry: Int
     }
 
     private func topSongs(_ page: ArtistPage, showing songs: [TrackInfo]) -> some View {

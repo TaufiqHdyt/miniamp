@@ -9,6 +9,7 @@ struct TrackListView: View {
     let scope: TrackScope
     let title: String
     @Environment(\.pageSearch) private var search
+    @State private var retry = 0
     @State private var rows = TrackRows()
     private var tracks: [TrackInfo] { rows.tracks }
     @State private var failure: (query: TrackQuery, message: String)?
@@ -62,7 +63,7 @@ struct TrackListView: View {
             }
         }
         .navigationTitle(title)
-        .task(id: LoadKey(query: query, revision: library.revision)) {
+        .task(id: LoadKey(query: query, revision: library.revision, retry: retry)) {
             await load(query)
         }
         .task { await cycleSortsIfAsked() }
@@ -74,9 +75,8 @@ struct TrackListView: View {
                    allowsReordering: matchesSearch && !search.isActive, centersNowPlaying: isSongsPage)
             .overlay {
                 if let failure, failure.query == query {
-                    ContentUnavailableView("Couldn't Load Songs", systemImage: "exclamationmark.triangle",
-                                           description: Text(failure.message))
-                } else if search.isActive && !matchesSearch {
+                    LibraryLoadError(message: failure.message) { retry += 1 }
+                } else if !matchesSearch {
                     ProgressView().controlSize(.small)
                 } else if matchesSearch && tracks.isEmpty {
                     if search.isActive {
@@ -119,6 +119,7 @@ struct TrackListView: View {
             try? await Task.sleep(for: .milliseconds(120))
         }
         guard !Task.isCancelled else { return }
+        failure = nil
         lastLoad = .now
         do {
             let found = try await library.tracks(in: query.scope, sort: query.sort, matching: query.text)
@@ -129,7 +130,9 @@ struct TrackListView: View {
             failure = nil
             measured()
         } catch {
-            if !Task.isCancelled { failure = (query, error.localizedDescription) }
+            guard !Task.isCancelled else { return }
+            if shown == query && !tracks.isEmpty { app.error = error.localizedDescription }
+            else { failure = (query, error.localizedDescription) }
         }
     }
 }
@@ -152,6 +155,7 @@ private struct TrackQuery: Equatable {
 private struct LoadKey: Equatable {
     var query: TrackQuery
     var revision: Int
+    var retry: Int
 }
 
 /// "songs=title:1;album=albumOrder:1", for saved table preferences.
