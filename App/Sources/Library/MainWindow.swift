@@ -101,7 +101,7 @@ struct MainWindow: View {
         }
         .onChange(of: app.library?.revision) { app.libraryChanged() }
         .task(id: app.library?.revision) {
-            await app.reloadPlaylists()
+            guard await app.reloadPlaylists() else { return }
             if case .playlist(let id) = selection, !app.playlists.contains(where: { $0.id == id }) {
                 selectLibraryPage(.songs)
             }

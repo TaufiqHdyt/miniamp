@@ -357,12 +357,22 @@ final class AppState {
 
     // MARK: Playlists
 
-    func reloadPlaylists() async {
-        guard let library else { return }
+    func reloadPlaylists() async -> Bool {
+        guard let library else { return false }
         do {
-            playlists = try await library.playlists()
-            favorites = try await library.favoriteIDs()
-        } catch { self.error = "\(error)" }
+            let lists = try await library.playlists()
+            let ids = try await library.favoriteIDs()
+            // A scan may have already scheduled a newer sidebar refresh.
+            try Task.checkCancellation()
+            playlists = lists
+            favorites = ids
+            return true
+        } catch {
+            if !Task.isCancelled && !(error is CancellationError) {
+                self.error = error.localizedDescription
+            }
+            return false
+        }
     }
 
     /// Creates a playlist (holding `tracks`, if any), shows it, and starts editing its name.
@@ -372,7 +382,7 @@ final class AppState {
         let name = (1...).lazy.map { $0 == 1 ? "Untitled Playlist" : "Untitled Playlist \($0)" }.first { !taken.contains($0) }!
         perform { [self] in
             let id = try await library.createPlaylist(named: name, trackIds: tracks.compactMap(\.track.id))
-            await reloadPlaylists()
+            guard await reloadPlaylists() else { return }
             sidebarRequest = .playlist(id)
             renamingPlaylist = id
         }
