@@ -336,9 +336,13 @@ struct WindowKeyboard: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         let coordinator = context.coordinator
-        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak coordinator] event in
+        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak view, weak coordinator] event in
             guard let window = view?.window, event.window === window, window.attachedSheet == nil else {
                 coordinator?.navigationStartedAt = nil
+                return event
+            }
+            guard event.type == .keyDown else {
+                coordinator?.tabNavigation = false
                 return event
             }
             return coordinator?.handle(event, editingText: window.firstResponder is NSText) == true ? nil : event
@@ -359,6 +363,7 @@ struct WindowKeyboard: NSViewRepresentable {
         weak var app: AppState?
         var monitor: Any?
         var navigationStartedAt: TimeInterval?
+        var tabNavigation = false
 
         func handle(_ event: NSEvent, editingText: Bool) -> Bool {
             let navigationStart = navigationStartedAt
@@ -366,13 +371,22 @@ struct WindowKeyboard: NSViewRepresentable {
             guard let app, let key = event.charactersIgnoringModifiers else { return false }
             let modifiers = event.modifierFlags.intersection(CustomShortcut.modifierMask)
             // Leave Tab and Backtab to the native focus loop.
-            if key == "\t" || key == "\u{19}" { return false }
+            if key == "\t" || key == "\u{19}" {
+                tabNavigation = true
+                return false
+            }
             if key.lowercased() == "f", modifiers == .command, AppAction.find.isEnabled(in: app) {
                 if !event.isARepeat { app.run(.find) }
                 return true
             }
             guard !editingText else { return false }
             if key == " ", modifiers.isEmpty {
+                // Space activates a control reached by Tab. Mouse clicks and the
+                // default focus on launch should still leave Space for playback.
+                if tabNavigation, let view = event.window?.firstResponder as? NSView,
+                   !(view is NSTableView) {
+                    return false
+                }
                 if !event.isARepeat { app.run(.playPause) }
                 return true
             }
