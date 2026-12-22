@@ -223,7 +223,7 @@ struct TrackMenuItems: View {
         }
         Divider()
         if tracks.contains(where: \.track.isEvicted) {
-            Button("Download from iCloud") { app.library?.download(tracks.map(\.track)) }
+            Button("Download from iCloud") { app.download(tracks.map(\.track)) }
         }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(tracks.map(\.track.url)) }
     }

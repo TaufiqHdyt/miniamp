@@ -270,7 +270,7 @@ final class AppState {
         let start = id.flatMap { id in list.first { $0.id == id } }
         if let start, start.track.isEvicted {
             waitingToPlay = (start.id, list)
-            library?.download([start.track])
+            download([start.track])
             return
         }
         waitingToPlay = nil
@@ -284,6 +284,18 @@ final class AppState {
             // The queue keeps the shuffle setting; "Shuffle" turns it on and starts anywhere.
             if shuffled { player.setShuffle(true) }
             try await player.setQueue(playable.map(\.track.url), startAt: shuffled ? Int.random(in: playable.indices) : index)
+        }
+    }
+
+    func download(_ tracks: [Track]) {
+        for track in tracks where track.isEvicted {
+            CloudFiles.startDownloading(track.url) { [weak self] message in
+                if let waiting = self?.waitingToPlay,
+                   waiting.list.contains(where: { $0.id == waiting.id && $0.track.url == track.url }) {
+                    self?.waitingToPlay = nil
+                }
+                self?.error = message
+            }
         }
     }
 

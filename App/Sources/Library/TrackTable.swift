@@ -457,7 +457,7 @@ struct TrackTable: NSViewRepresentable {
                 menu.addItem(.separator())
             }
             if chosen.contains(where: \.track.isEvicted) {
-                menu.addItem(item("Download from iCloud") { [self] in config?.app.library?.download(chosen.map(\.track)) })
+                menu.addItem(item("Download from iCloud") { [self] in config?.app.download(chosen.map(\.track)) })
             }
             menu.addItem(item("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting(chosen.map(\.track.url))
@@ -756,6 +756,8 @@ private final class CloudStatusView: NSView {
     private var observation: Task<Void, Never>?
     private var waiting = false
     private var evicted = false
+    private var requestError: String?
+    private var requestID = UUID()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -803,6 +805,7 @@ private final class CloudStatusView: NSView {
 
     func show(_ track: Track, waiting: Bool) {
         if url == track.url, evicted == track.isEvicted, self.waiting == waiting { return }
+        if url != track.url { requestError = nil }
         url = track.url
         evicted = track.isEvicted
         self.waiting = waiting
@@ -822,13 +825,23 @@ private final class CloudStatusView: NSView {
             while !Task.isCancelled {
                 guard let status = await CloudFiles.status(at: url, fallbackEvicted: evicted),
                       !Task.isCancelled, self != nil else { return }
-                self?.render(status)
+                if status == .remote, let error = self?.requestError {
+                    self?.render(.failed(error))
+                } else {
+                    if status == .downloaded || status == .progress(100) { self?.requestError = nil }
+                    self?.render(status)
+                }
                 // The library watcher refreshes local rows after eviction.
-                guard status == .remote || status == .downloading else { return }
+                if status == .local || status == .downloaded { return }
                 // FSEvents reports completed downloads. Back off for unchanged
                 // cloud placeholders, but keep active downloads responsive.
-                let delay = status == .remote && self?.waiting != true ? remoteDelay : 1
-                remoteDelay = status == .remote ? min(30, remoteDelay * 2) : 3
+                let delay: Int
+                switch status {
+                case .remote: delay = self?.waiting == true ? 1 : remoteDelay
+                case .failed: delay = remoteDelay
+                default: delay = 1
+                }
+                remoteDelay = delay > 1 ? min(30, remoteDelay * 2) : 3
                 try? await Task.sleep(for: .seconds(delay), tolerance: .milliseconds(250))
             }
         }
@@ -836,24 +849,42 @@ private final class CloudStatusView: NSView {
 
     @objc private func download() {
         guard let url else { return }
-        CloudFiles.startDownloading(url)
+        requestError = nil
+        let id = UUID()
+        requestID = id
+        CloudFiles.startDownloading(url) { [weak self] message in
+            guard self?.url == url, self?.requestID == id else { return }
+            self?.requestError = message
+            self?.render(.failed(message))
+        }
         observe(request: true)
     }
 
     private func render(_ status: CloudFiles.Status) {
-        button.isHidden = status == .local || status == .downloading
+        spinner.stopAnimation(nil)
+        spinner.isIndeterminate = true
+        spinner.isDisplayedWhenStopped = false
+        button.isHidden = status == .local
         button.isEnabled = status == .remote
-        if status == .downloading {
-            spinner.startAnimation(nil)
-        } else {
-            spinner.stopAnimation(nil)
-        }
         switch status {
         case .local: toolTip = nil
         case .remote:
             toolTip = "Not downloaded. Click to download."
             button.image = NSImage(systemSymbolName: "icloud.and.arrow.down", accessibilityDescription: toolTip)
+        case .failed(let message):
+            button.isEnabled = true
+            toolTip = "\(message) Click to retry."
+            button.image = NSImage(systemSymbolName: "exclamationmark.icloud", accessibilityDescription: toolTip)
+        case .progress(let percent):
+            button.isHidden = true
+            spinner.isIndeterminate = false
+            spinner.isDisplayedWhenStopped = true
+            spinner.doubleValue = percent
+            toolTip = "Downloading \(Int(percent))%"
+            spinner.setAccessibilityLabel(toolTip)
         case .downloading:
+            button.isHidden = true
+            spinner.startAnimation(nil)
             toolTip = waiting ? "Downloading. Plays when ready." : "Downloading"
             spinner.setAccessibilityLabel(toolTip)
         case .downloaded:

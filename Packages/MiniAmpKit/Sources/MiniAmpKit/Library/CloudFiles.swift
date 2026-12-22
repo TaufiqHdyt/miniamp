@@ -18,15 +18,20 @@ public enum CloudFiles {
         return lstat(path, &info) == 0 && info.st_flags & datalessFlag != 0
     }
 
-    public enum Status: Sendable {
-        case local, remote, downloading, downloaded
+    public enum Status: Sendable, Equatable {
+        case local, remote, downloading, downloaded, progress(Double), failed(String)
 
         fileprivate static func read(_ path: String, fallback: Bool) -> Status {
             let file = URL(fileURLWithPath: path)
             let values = try? file.resourceValues(forKeys: [.isUbiquitousItemKey,
-                .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey])
-            if values?.ubiquitousItemIsDownloading == true { return .downloading }
+                .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey, .ubiquitousItemDownloadingErrorKey])
+            if values?.ubiquitousItemIsDownloading == true {
+                if let value = NSMetadataItem(url: file)?.value(forAttribute: NSMetadataUbiquitousItemPercentDownloadedKey) as? Double,
+                   (0...100).contains(value) { return .progress(value) }
+                return .downloading
+            }
             if values?.ubiquitousItemDownloadingStatus == .notDownloaded || CloudFiles.isEvicted(path) {
+                if let error = values?.ubiquitousItemDownloadingError { return .failed(error.localizedDescription) }
                 return .remote
             }
             if values?.isUbiquitousItem == true { return .downloaded }
@@ -69,15 +74,20 @@ public enum CloudFiles {
 
     /// Asks for the file to be downloaded, without waiting. When the data arrives FSEvents reports
     /// the change, and the library reads the file's tags.
-    public static func startDownloading(_ url: URL) {
-        do {
-            try FileManager.default.startDownloadingUbiquitousItem(at: url)
-        } catch {
-            // Not an iCloud item (another File Provider): reading from it downloads it.
-            Task.detached(priority: .utility) {
-                let handle = try? FileHandle(forReadingFrom: url)
-                _ = try? handle?.read(upToCount: 1)
-                try? handle?.close()
+    public static func startDownloading(_ url: URL, onFailure: @escaping @MainActor @Sendable (String) -> Void = { _ in }) {
+        DispatchQueue.global(qos: .utility).async {
+            do {
+                if FileManager.default.isUbiquitousItem(at: url) {
+                    try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                } else {
+                    // Other providers materialize the file on first read.
+                    let handle = try FileHandle(forReadingFrom: url)
+                    defer { try? handle.close() }
+                    _ = try handle.read(upToCount: 1)
+                }
+            } catch {
+                let message = "Couldn’t download \(url.lastPathComponent). \(error.localizedDescription) Try downloading again."
+                Task { @MainActor in onFailure(message) }
             }
         }
     }
