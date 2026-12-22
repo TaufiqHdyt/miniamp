@@ -16,7 +16,7 @@ struct NowPlayingView: View {
 
     var body: some View {
         let player = app.player
-        let upcoming = upcomingRows(player.queue)
+        let upcoming = player.queue.upcomingRows(limit: search.isActive ? nil : Self.upcomingLimit)
         let key = SearchKey(query: search.query, rows: search.isActive ? upcoming : [], revision: app.library?.revision ?? 0)
         Group {
             if player.queue.current != nil {
@@ -294,22 +294,11 @@ struct NowPlayingView: View {
         app.perform { [player = app.player] in try await player.jump(toItem: row.item) }
     }
 
-    private struct Row: Hashable {
-        var position: Int
-        var item: Int
-        var url: URL
-    }
+    private typealias Row = PlayQueue<URL>.UpcomingRow
 
     private struct Shown: Equatable {
         var urls: [URL]
         var revision: Int
-    }
-
-    /// The next rows in play order after the current one.
-    private func upcomingRows(_ queue: PlayQueue<URL>) -> [Row] {
-        guard let position = queue.position else { return [] }
-        let end = search.isActive ? queue.order.count : min(queue.order.count, position + 1 + Self.upcomingLimit)
-        return (position + 1 ..< end).map { Row(position: $0, item: queue.order[$0], url: queue.items[queue.order[$0]]) }
     }
 
     private func remainingCount(_ queue: PlayQueue<URL>, shown: Int) -> Int {
