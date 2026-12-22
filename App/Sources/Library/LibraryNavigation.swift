@@ -49,6 +49,7 @@ struct LibraryToolbarNavigation: View {
                 }
                 .keyboardShortcut("[", modifiers: .command)
                 .focusable(false)
+                .accessibilityLabel("Back")
                 .help("Back (⌘[)")
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -63,9 +64,12 @@ struct LibraryToolbarNavigation: View {
             .lineLimit(1)
             .frame(maxWidth: 240, alignment: .leading)
             .help(title)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
             .accessibilityAddTraits(.isHeader)
+            .id(title)
         }
+        .accessibilityElement(children: .contain)
     }
 }
 
