@@ -4,6 +4,8 @@ import SwiftUI
 
 struct AppCommands: Commands {
     let app: AppState
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("autoHideListeningControls") private var autoHide = false
     @AppStorage("showsLibrarySidebar") private var showsSidebar = true
 
     private func command(_ action: AppAction, title: String? = nil) -> some View {
@@ -49,6 +51,9 @@ struct AppCommands: Commands {
             command(.songs)
             command(.queue)
             command(.nowPlaying)
+            Button("Mini Player") { openWindow(id: "mini") }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+            Toggle("Auto-Hide Player in Lyrics and Visualizer", isOn: $autoHide)
             command(.lyrics, title: app.showsFullLyrics ? "Hide Lyrics" : "Show Lyrics")
             command(.visualizer, title: app.showsVisualizer ? "Hide Visualizer" : "Show Visualizer")
             Button("Edit Lyrics…") { app.editLyrics() }

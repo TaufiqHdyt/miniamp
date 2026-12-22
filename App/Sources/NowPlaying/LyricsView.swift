@@ -88,6 +88,7 @@ struct LyricsView: View {
             .padding(.bottom, 280)
             .frame(maxWidth: .infinity)
         }
+        .background(Theme.Palette.window)
         .fullViewToolbar(app: app) {
             if case .found(let found) = state, !found.lyrics.isInstrumental, found.lyrics.isSynced {
                 TimingControl(app: app, url: url)
@@ -448,7 +449,7 @@ private struct LyricLine: View {
     private func lineColor(current: Bool, elapsed: Bool) -> Color {
         switch style {
         case .pane: current ? .primary : .secondary
-        case .full: .primary.opacity(current ? 1 : (contrast == .increased ? 0.85 : (elapsed ? 0.55 : 0.7)))
+        case .full: .primary.opacity(current ? 1 : (contrast == .increased ? 0.85 : (elapsed ? 0.68 : 0.78)))
         }
     }
 

@@ -74,7 +74,7 @@ private struct PlaybackModeControl: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .focusable(false)
+                .focusable(true)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }

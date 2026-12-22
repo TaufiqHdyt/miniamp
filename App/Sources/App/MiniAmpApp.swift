@@ -46,6 +46,13 @@ struct MiniAmpApp: App {
         .defaultLaunchBehavior(.presented)
         .commands { AppCommands(app: app) }
 
+        Window("Mini Player", id: "mini") {
+            MiniPlayer(app: app)
+        }
+        .windowResizability(.contentSize)
+        .windowLevel(.floating)
+        .defaultLaunchBehavior(.suppressed)
+
         Window("Equalizer", id: "equalizer") {
             EqualizerView(player: app.player)
         }

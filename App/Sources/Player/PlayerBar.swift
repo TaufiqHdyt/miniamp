@@ -350,3 +350,53 @@ private struct PlayerBarIcon: ViewModifier {
             .onHover { hovering = $0 }
     }
 }
+
+struct MiniPlayer: View {
+    let app: AppState
+    private struct MetadataKey: Equatable {
+        let url: URL?
+        let revision: Int
+    }
+    @State private var entry: QueueEntry?
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let url = app.currentURL
+        let current = entry?.url == url ? entry : nil
+        VStack(spacing: Theme.Spacing.m) {
+            HStack(spacing: Theme.Spacing.m) {
+                ArtworkView(key: current?.artworkKey, artwork: app.library?.artwork,
+                            fileURL: current?.inLibrary == false ? url : nil, size: .small)
+                    .frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                    Text(current?.title ?? url?.deletingPathExtension().lastPathComponent ?? "Nothing Playing")
+                        .font(.headline).lineLimit(1)
+                    if let subtitle = current?.subtitle { Text(subtitle).foregroundStyle(.secondary).lineLimit(1) }
+                    SignalSummary(player: app.player)
+                }
+                Spacer()
+                Button { openWindow(id: "main") } label: {
+                    Label("Show Main Window", systemImage: "arrow.up.left.and.arrow.down.right").labelStyle(.iconOnly)
+                }
+                .help("Show Main Window")
+            }
+            SeekBar(player: app.player, loadingDurationMs: current?.durationMs)
+            HStack {
+                TransportButtons(app: app)
+                Spacer()
+                VolumeButton(player: app.player)
+            }
+        }
+        .padding()
+        .frame(width: 356)
+        .background(Theme.Palette.window)
+        .background(WindowKeyboard(app: app).allowsHitTesting(false))
+        .onWindowVisibilityChange { app.miniWindowVisible = $0 }
+        .onDisappear { app.miniWindowVisible = false }
+        .task(id: MetadataKey(url: url, revision: app.library?.revision ?? 0)) {
+            guard let url else { entry = nil; return }
+            let found = await QueueEntry.load([url], from: app.library)
+            if !Task.isCancelled { entry = found[url] ?? QueueEntry(fileName: url) }
+        }
+    }
+}

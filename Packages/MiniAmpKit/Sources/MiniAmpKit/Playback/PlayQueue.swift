@@ -138,6 +138,15 @@ public struct PlayQueue<Item: Sendable & Equatable>: Sendable, Equatable {
         return added
     }
 
+    /// Restore an edit without reusing an item index or losing later Autoplay picks.
+    mutating func restoreOrder(from snapshot: Self, preserving autoplay: Set<Int>) {
+        guard let current = currentIndex, let restored = snapshot.order.firstIndex(of: current) else { return }
+        let picks = order.filter { $0 >= snapshot.items.count && autoplay.contains($0) }
+        order = snapshot.order + picks
+        natural = snapshot.natural + picks
+        position = restored
+    }
+
     /// Takes the items (by index) that are still to come out of the queue.
     public mutating func removeUpcoming(_ removing: Set<Int>) {
         guard let position else { return }

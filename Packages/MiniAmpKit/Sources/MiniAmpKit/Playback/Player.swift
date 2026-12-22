@@ -15,7 +15,35 @@ import os
 public final class Player {
     public enum State: Sendable { case stopped, preparing, playing, paused }
 
-    public internal(set) var state: State = .stopped
+    public internal(set) var state: State = .stopped {
+        didSet { if state == .playing { recordQueueItem() } }
+    }
+    /// Most recent first. Item IDs distinguish two occurrences of the same file.
+    public private(set) var queueHistory: [Int] = []
+    private var edits: [PlayQueue<URL>] = []
+
+    private func recordQueueItem() {
+        guard let item = queue.currentIndex, queueHistory.first != item else { return }
+        queueHistory.insert(item, at: 0)
+        if queueHistory.count > 101 { queueHistory.removeLast() }
+    }
+
+    private func rememberEdit() {
+        edits.append(queue)
+        if edits.count > 10 { edits.removeFirst() }
+    }
+
+    public var canUndoQueueEdit: Bool {
+        guard let current = queue.currentIndex, let previous = edits.last else { return false }
+        return previous.order.contains(current)
+    }
+
+    public func undoQueueEdit() async {
+        guard canUndoQueueEdit, let previous = edits.popLast() else { return }
+        queue.restoreOrder(from: previous, preserving: autoplayItems)
+        await queueChanged()
+    }
+
     public internal(set) var queue = PlayQueue<URL>()
     public internal(set) var signalPath: SignalPath? {
         didSet { if let path = signalPath, path.appVolume != appVolume { signalPath?.appVolume = appVolume } }
@@ -264,6 +292,8 @@ public final class Player {
 
         let repeatMode = queue.repeatMode
         let shuffle = queue.isShuffled
+        edits.removeAll()
+        queueHistory.removeAll()
         queue = PlayQueue(urls, startAt: index)
         autoplayItems = []
         queue.repeatMode = repeatMode
@@ -317,6 +347,8 @@ public final class Player {
         var restored = session.queue
         restored.replaceItems(restored.items.map { resolved[$0] ?? $0 })
         autoplayItems = session.autoplayItems.intersection(restored.order)
+        edits.removeAll()
+        queueHistory.removeAll()
         queue = restored
         guard let url = queue.current else { return }
         // A restored queue has no live graph. Don't configure the device, start
@@ -329,6 +361,7 @@ public final class Player {
     }
 
     public func setShuffle(_ on: Bool) {
+        if on != queue.isShuffled { edits.removeAll() }
         queue.setShuffle(on)
         Task { await queueChanged() }
     }
@@ -354,6 +387,7 @@ public final class Player {
         guard !urls.isEmpty else { return }
         guard queue.position != nil else { return try await setQueue(urls) }
         scopedURLs += urls.filter { $0.startAccessingSecurityScopedResource() }
+        if !autoplay { rememberEdit() }
         let added = queue.insert(urls, next: next, before: autoplay ? [] : autoplayItems)
         if autoplay { autoplayItems.formUnion(added) }
         await queueChanged()
@@ -365,30 +399,40 @@ public final class Player {
         guard let position = queue.position else { return }
         let chosen = Set(queue.order[(position + 1)...].filter { !autoplayItems.contains($0) })
         guard !chosen.isEmpty else { return }
+        rememberEdit()
         queue.removeUpcoming(chosen)
         await queueChanged()
     }
 
     /// Takes what autoplay added out of Up Next. The song playing stays.
     public func clearAutoplay() async {
+        guard let position = queue.position,
+              queue.order.dropFirst(position + 1).contains(where: autoplayItems.contains) else { return }
+        rememberEdit()
         queue.removeUpcoming(autoplayItems)
         await queueChanged()
     }
 
     /// Takes a song out of Up Next, by its order position. Not the one playing.
     public func removeFromQueue(atPosition p: Int) async {
+        guard queue.order.indices.contains(p), p > (queue.position ?? -1) else { return }
+        rememberEdit()
         queue.remove(atPosition: p)
         await queueChanged()
     }
 
     /// Moves songs in Up Next (order positions after the current one) to before position `to`.
     public func moveInQueue(fromPositions from: [Int], toPosition to: Int) async {
+        guard from.contains(where: { $0 > (queue.position ?? -1) && queue.order.indices.contains($0) }) else { return }
+        rememberEdit()
         queue.move(fromPositions: from, toPosition: to)
         await queueChanged()
     }
 
     /// Moves a song in Up Next to play after the current one.
     public func playNext(fromPosition p: Int) async {
+        guard queue.order.indices.contains(p), p > (queue.position ?? -1) + 1 else { return }
+        rememberEdit()
         queue.moveToNext(fromPosition: p)
         await queueChanged()
     }
@@ -731,6 +775,7 @@ public final class Player {
         // The rest of the track that's playing (after its held-back end, or a crossfade).
         if segment.continues, segment.token == queue.currentIndex, segment.file === currentFile { return }
         queue.jump(toItem: segment.token)
+        recordQueueItem()
         currentFile = segment.file
         preloadedItem = nil
         preloadAttempted = false

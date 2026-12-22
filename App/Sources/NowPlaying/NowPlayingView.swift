@@ -5,6 +5,7 @@ import SwiftUI
 struct NowPlayingView: View {
     let app: AppState
     @Environment(\.pageSearch) private var search
+    @State private var showsHistory = false
     @State private var selection: Int?
     @FocusState private var listFocused: Bool
     @State private var results: (key: SearchKey, rows: [Row], entries: [URL: QueueEntry])?
@@ -187,6 +188,17 @@ struct NowPlayingView: View {
                     .accessibilityLabel(status)
                     .help(status)
             }
+            Button { showsHistory.toggle() } label: {
+                Label("Queue History", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
+            }
+            .help("Queue history")
+            .popover(isPresented: $showsHistory) { QueueHistoryView(app: app) }
+            Button { Task { await player.undoQueueEdit() } } label: {
+                Label("Undo Queue Edit", systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
+            }
+            .keyboardShortcut("z", modifiers: [.command, .option])
+            .help("Undo queue edit (⌥⌘Z)")
+            .disabled(!player.canUndoQueueEdit)
             if canClear {
                 Button("Clear Queued Songs") { Task { await player.clearUpNext() } }
                     .help("Remove queued songs after the current track and keep Autoplay picks")
@@ -356,5 +368,51 @@ private struct AutoplayToggle: View {
             .disabled(app.library == nil)
             .help(app.autoplays ? "Autoplay is on: when Up Next runs out, songs like the last ones keep playing"
                                 : "Turn on autoplay: when Up Next runs out, keep playing songs like the last ones")
+    }
+}
+
+private struct QueueHistoryView: View {
+    let app: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var entries: [URL: QueueEntry] = [:]
+
+    var body: some View {
+        let player = app.player
+        let queue = player.queue
+        let history = player.queueHistory.dropFirst(player.queueHistory.first == queue.currentIndex ? 1 : 0)
+        let urls = history.map { queue.items[$0] }
+        VStack(alignment: .leading) {
+            Text("Queue History").font(.headline)
+            if urls.isEmpty { Text("No previous songs in this queue.").foregroundStyle(.secondary) }
+            else {
+                List(Array(history.enumerated()), id: \.offset) { _, item in
+                    let url = queue.items[item]
+                    let entry = entries[url] ?? QueueEntry(fileName: url)
+                    Button {
+                        dismiss()
+                        app.perform {
+                            if player.queue.order.contains(item), player.queue.items[item] == url {
+                                try await player.jump(toItem: item)
+                            } else {
+                                try await player.enqueue([url], next: true)
+                                try await player.next()
+                            }
+                        }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(entry.title).lineLimit(1)
+                            if let subtitle = entry.subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding()
+        .frame(width: 340, height: urls.isEmpty ? 90 : 350)
+        .task(id: urls) {
+            let found = await QueueEntry.load(Array(Set(urls)), from: app.library)
+            if !Task.isCancelled { entries = found }
+        }
     }
 }

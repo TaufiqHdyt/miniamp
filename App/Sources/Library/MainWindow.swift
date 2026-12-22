@@ -10,8 +10,16 @@ struct MainWindow: View {
     @AppStorage("lastLibraryPage") private var selection: SidebarItem = .songs
     @State private var searches: [SearchPage: String] = [:]
     @State private var searchFocusRequest: Int?
+    @AppStorage("autoHideListeningControls") private var autoHide = false
+    @State private var revealPlayer = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+
+    private var hidesControls: Bool {
+        autoHide && !voiceOver && (app.showsFullLyrics || app.showsVisualizer)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,8 +33,22 @@ struct MainWindow: View {
                 }
                 windowContent.frame(minWidth: 550, maxWidth: .infinity, maxHeight: .infinity)
             }
-            Divider()
-            PlayerBar(app: app)
+            if !hidesControls { Divider() }
+            ZStack(alignment: .bottom) {
+                PlayerBar(app: app)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .opacity(hidesControls && !revealPlayer ? 0 : 1)
+                    .allowsHitTesting(!hidesControls || revealPlayer)
+                    .accessibilityHidden(hidesControls && !revealPlayer)
+                if hidesControls && !revealPlayer {
+                    Button("Show Player", systemImage: "chevron.up") { revealPlayer = true }
+                        .buttonStyle(.plain).font(.caption)
+                }
+            }
+            .frame(height: hidesControls && !revealPlayer ? 20 : nil, alignment: .bottom)
+            .contentShape(Rectangle())
+            .onHover { inside in revealPlayer = hidesControls && inside }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: revealPlayer)
         }
         .transaction(value: app.fullView) {
             $0.animation = nil

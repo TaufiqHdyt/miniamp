@@ -36,7 +36,8 @@ final class AppState {
     }
 
     /// Whether the main window is on screen: the position is only updated while it shows.
-    var mainWindowVisible = true { didSet { player.updatesPosition = mainWindowVisible } }
+    var mainWindowVisible = true { didSet { player.updatesPosition = mainWindowVisible || miniWindowVisible } }
+    var miniWindowVisible = false { didSet { player.updatesPosition = mainWindowVisible || miniWindowVisible } }
 
     var keyboardSheet: KeyboardSheet?
     var commandAfterSheet: AppAction?
