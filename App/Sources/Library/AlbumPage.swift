@@ -161,15 +161,18 @@ struct AlbumLink: View {
     let album: AlbumSummary
     var subtitle: Subtitle = .artist
     var width: CGFloat? = 160
+    var selecting = false
+    var onSelect: (() -> Void)?
     var onOpen: (() -> Void)?
 
     var body: some View {
         Button {
+            if selecting { onSelect?(); return }
             onOpen?()
             app.show(.album(album.id, title: album.title))
         } label: {
             ArtworkTile(title: album.title, subtitle: subtitleText, artworkKey: album.artworkKey,
-                        artwork: library.artwork) { play(shuffled: false) }
+                        artwork: library.artwork, showsPlay: !selecting) { play(shuffled: false) }
                 .frame(width: width)
         }
         .buttonStyle(.plain)

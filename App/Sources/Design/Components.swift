@@ -99,6 +99,7 @@ struct ArtworkTile: View {
     let subtitle: String
     let artworkKey: String?
     let artwork: ArtworkCache?
+    var showsPlay = true
     let play: () -> Void
     @State private var hovering = false
     @Environment(\.colorSchemeContrast) private var contrast
@@ -117,7 +118,7 @@ struct ArtworkTile: View {
                         .allowsHitTesting(false)
                 }
                 .overlay(alignment: .bottomLeading) {
-                    if hovering {
+                    if hovering && showsPlay {
                         Button(action: play) {
                             Image(systemName: "play.fill")
                                 .font(.body.weight(.semibold))

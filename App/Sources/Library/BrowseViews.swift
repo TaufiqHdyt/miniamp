@@ -15,9 +15,12 @@ private enum GridSize: String, CaseIterable {
 
 private struct GridSizeMenu: View {
     @Binding var size: GridSize
+    @Binding var selecting: Bool
 
     var body: some View {
         Menu {
+            Button("Select Multiple") { selecting = true }.disabled(selecting)
+            Divider()
             Picker("Artwork Size", selection: $size) {
                 ForEach(GridSize.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
@@ -26,12 +29,12 @@ private struct GridSizeMenu: View {
             Label("Artwork Size", systemImage: "square.grid.2x2")
                 .labelStyle(.iconOnly)
         }
-        .help("Artwork size")
+        .help("Artwork size and selection")
         .accessibilityValue(size.rawValue.capitalized)
     }
 }
 
-/// Every artist, shared credits split, as a grid of round covers. Clicking one opens their page.
+/// Every artist, shared credits split, as a grid of covers. Clicking one opens their page.
 struct ArtistsView: View {
     let app: AppState
     let library: Library
@@ -41,6 +44,7 @@ struct ArtistsView: View {
     @SceneStorage("artistGridAnchor") private var anchor: String?
     @SceneStorage("selectedArtist") private var selected: String?
     @State private var artists: [ArtistSummary] = []
+    @State private var bulk = GridSelection()
     @State private var loaded = false
     @State private var failure: String?
 
@@ -51,23 +55,35 @@ struct ArtistsView: View {
                       spacing: Theme.Spacing.page) {
                 ForEach(shown) { artist in
                     Button {
+                        if bulk.active { bulk.toggle(artist.id); return }
                         selected = String(artist.id)
                         app.show(.artist(artist.id, name: artist.name))
                     } label: {
-                        ArtistTile(artist: artist, artwork: library.artwork)
+                        ArtworkTile(title: artist.name, subtitle: CountFormat.songs(artist.trackCount),
+                                    artworkKey: artist.artworkKey, artwork: library.artwork, showsPlay: !bulk.active) {
+                            play(artist, shuffled: false)
+                        }
                     }
-                    .gridSelection(selected == String(artist.id))
+                    .gridSelection(bulk.active ? bulk.ids.contains(artist.id) : selected == String(artist.id))
                     .id(String(artist.id))
                     .buttonStyle(.plain)
                     .contextMenu {
                         Button("Play") { play(artist, shuffled: false) }
                         Button("Shuffle") { play(artist, shuffled: true) }
+                        Divider()
+                        Button("Play Next") { enqueue(artist, next: true) }
+                        Button("Play Last") { enqueue(artist, next: false) }
                     }
                 }
             }
             .scrollTargetLayout()
             .padding(Theme.Spacing.page)
         }
+        .safeAreaInset(edge: .top) {
+            GridActions(app: app, library: library, selection: $bulk,
+                        scopes: !bulk.active ? [] : shown.filter { bulk.ids.contains($0.id) }.map { .artist($0.id) })
+        }
+        .onChange(of: search.query) { bulk.ids.removeAll() }
         .scrollPosition(id: $anchor, anchor: .top)
         .overlay {
             if let failure, !loaded {
@@ -85,7 +101,7 @@ struct ArtistsView: View {
                                              showsSidebar: $showsSidebar)
                 }
                 .withoutSharedBackground()
-                TrailingToolbarItem { GridSizeMenu(size: $size) }
+                TrailingToolbarItem { GridSizeMenu(size: $size, selecting: $bulk.active) }
             }
         }
         .navigationTitle("Artists")
@@ -108,6 +124,10 @@ struct ArtistsView: View {
 
     private func count(_ total: Int) -> String { total == 1 ? "1 artist" : "\(total.formatted()) artists" }
 
+    private func enqueue(_ artist: ArtistSummary, next: Bool) {
+        app.perform { app.enqueue(try await library.tracks(in: .artist(artist.id)), next: next) }
+    }
+
     private func play(_ artist: ArtistSummary, shuffled: Bool) {
         app.perform {
             let tracks = try await library.tracks(in: .artist(artist.id))
@@ -116,24 +136,53 @@ struct ArtistsView: View {
     }
 }
 
-/// A round cover from the artist's songs, their name, and how much of theirs there is.
-private struct ArtistTile: View {
-    let artist: ArtistSummary
-    let artwork: ArtworkCache?
-    @State private var hovering = false
+private struct GridSelection {
+    var active = false
+    var ids: Set<Int64> = []
+
+    mutating func toggle(_ id: Int64) {
+        if !ids.insert(id).inserted { ids.remove(id) }
+    }
+}
+
+private struct GridActions: View {
+    let app: AppState
+    let library: Library
+    @Binding var selection: GridSelection
+    let scopes: [TrackScope]
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.xs) {
-            ArtworkView(key: artist.artworkKey, artwork: artwork, size: .medium, cornerRadius: 0)
-                .clipShape(Circle())
-                .elevation(hovering ? .lifted : .tile)
-                .scaleEffect(hovering ? 1.02 : 1)
-            Text(artist.name).font(Theme.Typography.itemTitle).lineLimit(1).padding(.top, Theme.Spacing.xs)
-            Text(CountFormat.songs(artist.trackCount)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        if selection.active {
+            HStack {
+                Text("\(scopes.count) selected").monospacedDigit()
+                Spacer()
+                Group {
+                    Button("Play Next") { enqueue(next: true) }
+                    Button("Play Last") { enqueue(next: false) }
+                }
+                .disabled(scopes.isEmpty)
+                Button("Done") { selection = GridSelection() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, Theme.Spacing.page)
+            .padding(.vertical, Theme.Spacing.s)
+            .background(.bar)
         }
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .hoverAnimation(hovering)
+    }
+
+    private func enqueue(next: Bool) {
+        let chosen = scopes
+        let ids = selection.ids
+        app.perform {
+            var tracks: [TrackInfo] = []
+            var seen = Set<Int64>()
+            for scope in chosen {
+                let batch = try await library.tracks(in: scope)
+                tracks += batch.filter { seen.insert($0.id).inserted }
+            }
+            app.enqueue(tracks, next: next)
+            if selection.ids == ids { selection = GridSelection() }
+        }
     }
 }
 
@@ -164,6 +213,7 @@ struct AlbumsView<SearchField: View>: View {
     @SceneStorage("selectedAlbum") private var selected: String?
     @SceneStorage("selectedRecentAlbum") private var selectedRecent: String?
     @State private var albums: [AlbumSummary] = []
+    @State private var bulk = GridSelection()
     @State private var loaded = false
     @State private var failure: String?
     @AppStorage("albumSort") private var sort: Sort = .artist
@@ -190,17 +240,23 @@ struct AlbumsView<SearchField: View>: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: size.albumWidth, maximum: size.albumWidth + 66), spacing: Theme.Spacing.l)],
                       spacing: Theme.Spacing.xl) {
                 ForEach(shown) { album in
-                    AlbumLink(app: app, library: library, album: album, width: nil, onOpen: {
+                    AlbumLink(app: app, library: library, album: album, width: nil, selecting: bulk.active, onSelect: { bulk.toggle(album.id) }, onOpen: {
                         if recentlyAdded { selectedRecent = String(album.id) }
                         else { selected = String(album.id) }
                     })
-                        .gridSelection((recentlyAdded ? selectedRecent : selected) == String(album.id))
+                        .gridSelection(bulk.active ? bulk.ids.contains(album.id) : (recentlyAdded ? selectedRecent : selected) == String(album.id))
                         .id(String(album.id))
                 }
             }
             .scrollTargetLayout()
             .padding(Theme.Spacing.page)
         }
+        .safeAreaInset(edge: .top) {
+            GridActions(app: app, library: library, selection: $bulk,
+                        scopes: !bulk.active ? [] : shown.filter { bulk.ids.contains($0.id) }.map { .album($0.id) })
+        }
+        .onChange(of: search.query) { bulk.ids.removeAll() }
+        .onChange(of: decadeChoice) { bulk.ids.removeAll() }
         .scrollPosition(id: recentlyAdded ? $recentAnchor : $albumAnchor, anchor: .top)
         .overlay {
             if let failure, !loaded {
@@ -223,7 +279,7 @@ struct AlbumsView<SearchField: View>: View {
                 .withoutSharedBackground()
                 TrailingToolbarItem {
                     HStack(spacing: Theme.Spacing.m) {
-                        GridSizeMenu(size: $size)
+                        GridSizeMenu(size: $size, selecting: $bulk.active)
                         yearFilter
                         sortMenu
                         searchField()
@@ -252,7 +308,7 @@ struct AlbumsView<SearchField: View>: View {
     private var yearFilter: some View {
         let label = decade.map { "\(String($0))s" } ?? "All Years"
         return Menu {
-            Picker("Years", selection: $decadeChoice) {
+            Picker("Filter by Decade", selection: $decadeChoice) {
                 Text("All Years").tag(0)
                 Divider()
                 ForEach(decades, id: \.self) { Text("\(String($0))s").tag($0) }
