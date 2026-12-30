@@ -59,7 +59,7 @@ install: release-app
 	  trap 'rm -rf "$$staging"' EXIT; \
 	  ditto "$(RELEASE_APP)" "$$staging/miniamp.app"; \
 	  codesign --verify --deep --strict "$$staging/miniamp.app"; \
-	  swift scripts/install-app.swift "$$staging/miniamp.app" "$(APPLICATIONS_DIR)/miniamp.app"; \
+	  swift scripts/development/install-app.swift "$$staging/miniamp.app" "$(APPLICATIONS_DIR)/miniamp.app"; \
 	  echo "Installed $(APPLICATIONS_DIR)/miniamp.app"
 
 # Removes the app's build and the Kit's (both rebuild from scratch, vendored C/C++ included).
@@ -70,7 +70,7 @@ test:
 	swift test --package-path Packages/MiniAmpKit
 
 fixtures:
-	scripts/make-fixtures.sh Fixtures 10
+	scripts/fixtures/make-fixtures.sh Fixtures 10
 
 # Usage: make ctl ARGS="devices" | make ctl ARGS="play Fixtures/tone-96k-24.flac"
 ctl:
@@ -80,18 +80,18 @@ ctl:
 # VERBOSE=1 adds system framework messages. Launch arguments go in ARGS,
 # e.g. ARGS="-autoplay ~/Library/Containers/dev.miniamp.app/Data/tmp/tone-96k-24.flac"
 run: build
-	@VERBOSE=$(VERBOSE) scripts/run.sh $(ARGS)
+	@VERBOSE=$(VERBOSE) scripts/development/run.sh $(ARGS)
 
 bench:
-	scripts/bench.sh $(or $(SECS),30)
+	scripts/benchmarks/bench.sh $(or $(SECS),30)
 
 # The app idle and playing, on a scratch library. CONFIG=Release for a Release build.
 app-bench:
-	scripts/app-bench.sh $(or $(SECS),30)
+	scripts/benchmarks/app-bench.sh $(or $(SECS),30)
 
 # Cold scan of a generated library, then a rescan with nothing changed. TRACKS=N (default 10000).
 library-bench:
-	scripts/make-library.py $(or $(TRACKS),10000) /tmp/miniamp-library
+	scripts/fixtures/make-library.py $(or $(TRACKS),10000) /tmp/miniamp-library
 	swift build --package-path Packages/MiniAmpKit -c release --product miniampctl
 	rm -rf /tmp/miniamp-library-db
 	Packages/MiniAmpKit/.build/release/miniampctl library scan /tmp/miniamp-library --db /tmp/miniamp-library-db/library.sqlite

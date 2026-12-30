@@ -59,14 +59,14 @@ If your active developer directory points to the Command Line Tools, select [Xco
 ## Layout
 
 ```
-App/Sources/              SwiftUI app target (thin; UI only)
-  App/                    Entry point, shared state, menus, settings, preferences
-  Library/                Main window, sidebar, browsing, the track table, Get Info, listening stats, duplicates
-  NowPlaying/             The inspector (Up Next with the song playing, Lyrics), full-size lyrics, the visualizer
-  Player/                 Player bar, seek bar, app volume, output picker, equalizer, Control Center
-  Support/                Artwork, formatting, the spectrum view, window visibility, hang logging, the widget's data
-Shared/                   Compiled into the app and the widget: the now-playing snapshot, playback intents
-Widget/                   The Now Playing widget (WidgetKit extension)
+App/Sources/
+  Application/            Entry point, app state, commands, preferences and window navigation
+  Features/               Library, Player, NowPlaying, Lyrics, Visualizer and Settings
+  DesignSystem/           Reusable SwiftUI components, artwork and surfaces
+  Integrations/           System Now Playing and widget publishing
+  Support/                Formatting, window visibility and hang logging
+Shared/                   Theme, now-playing snapshot and playback intents shared with the widget
+Widget/                   Now Playing widget (WidgetKit extension)
 Packages/MiniAmpKit/      Everything testable: playback, library, database
   Sources/TagLibBridge    C++ shim with a C API over TagLib, which is built from source with it (vendor/; see VENDORED.txt)
   Sources/CEBUR128        libebur128 (EBU R128 loudness), vendored unmodified
@@ -75,11 +75,20 @@ Packages/MiniAmpKit/      Everything testable: playback, library, database
   Sources/MiniAmpKit/
     Audio/                Core Audio: devices, the hardware output (and its tap for the visualizer), format selection, DSD files
     Playback/             Player, queue, gapless scheduling, crossfade, the spectrum analyser, DSP mode and EQ, sleep timer, play history
-    Library/              Database records, scanning, tag reading and writing, ReplayGain and loudness analysis, playlists, M3U8, artwork, folders
+    Database/             Database setup, migrations, records and backup
+    Library/              Browsing, queries, folder management and cloud files
+    Scanning/             Library scanner and folder watcher
+    Metadata/             Tag reading and writing, artist credits and legacy text
+    Analysis/             Fingerprints, duplicates, loudness and ReplayGain
+    Artwork/              Artwork cache and tint extraction
+    Playlists/            Playlists, smart rules, M3U8 and autoplay
+    History/              Play records and listening statistics
+    Lyrics/               Lyrics lookup, parsing and editing
     Support/              Small shared extensions
-  Sources/miniampctl      Developer CLI for the device and playback
-project.yml               XcodeGen spec for the app target
-scripts/                  Fixtures, the test library, benchmarks, and `make run`
+  Sources/miniampctl      Developer CLI for devices, playback and library operations
+  Tests/MiniAmpKitTests/  Tests grouped by domain, shared helpers in Support/ and resources in Fixtures/
+project.yml               XcodeGen spec for the app and widget
+scripts/                  benchmarks/, fixtures/, checks/ and development/
 ```
 
 ## Known limitations

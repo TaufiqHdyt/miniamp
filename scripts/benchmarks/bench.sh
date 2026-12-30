@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Measures CPU, energy impact, wakeups, and memory of miniampctl playback per format.
 # Plays silent files so nothing is audible. Quit miniamp first (it competes for the device).
-# Usage: scripts/bench.sh [seconds-per-case]   (default 30)
+# Usage: scripts/benchmarks/bench.sh [seconds-per-case]   (default 30)
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 SECS="${1:-30}"
 DIR="${BENCH_DIR:-/tmp/miniamp-bench}"
 CTL=Packages/MiniAmpKit/.build/release/miniampctl
 
 if pgrep -xq miniamp; then echo "Quit miniamp first." >&2; exit 1; fi
-[ -f "$DIR/tone-dsd64.dsf" ] || TONE_LEVEL=0 scripts/make-fixtures.sh "$DIR" 60 >/dev/null
+[ -f "$DIR/tone-dsd64.dsf" ] || TONE_LEVEL=0 scripts/fixtures/make-fixtures.sh "$DIR" 60 >/dev/null
 swift build -c release --package-path Packages/MiniAmpKit --product miniampctl >/dev/null
 
 # sample <label> <pid>: top samples once a second; the first CPU sample is meaningless, so drop it.

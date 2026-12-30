@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Launches the Debug app and streams its trace logs in this terminal until it quits.
-# Usage: scripts/run.sh [app launch arguments...]
+# Usage: scripts/development/run.sh [app launch arguments...]
 #   VERBOSE=1 also shows system framework messages from the app's process (noisy).
 # Ctrl-C quits the app.
 set -euo pipefail

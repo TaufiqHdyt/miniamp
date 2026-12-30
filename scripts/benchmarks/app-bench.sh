@@ -2,12 +2,12 @@
 # Measures the app's CPU, energy impact, wakeups, and memory: idle, then playing with Up Next
 # open and closed, and in Now Playing with the synced lyrics and with the visualizer. Uses a scratch library in the app's container
 # (-libraryDatabase), never the real one, and plays silent files. Quit miniamp first.
-# Usage: scripts/app-bench.sh [seconds-per-case]   (default 30; CONFIG=Release for a Release build)
+# Usage: scripts/benchmarks/app-bench.sh [seconds-per-case]   (default 30; CONFIG=Release for a Release build)
 # APP=path/to/miniamp.app measures that build instead, unbuilt (an older commit's, for a baseline).
 # VISUALIZER_ONLY=1 skips the other views. WAVEFORM=1 adds the Waveform case.
 # TONE_LEVEL=0.1 gives the visualizers a signal to draw.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 SECS="${1:-30}"
 CONFIG="${CONFIG:-Debug}"
@@ -19,7 +19,7 @@ if [ "$TONE_LEVEL" != 0 ]; then MUSIC="$DATA/music-$TONE_LEVEL"; fi
 SONG="$MUSIC/tone-96k-24.flac"
 
 if pgrep -xq miniamp; then echo "Quit miniamp first." >&2; exit 1; fi
-[ -f "$SONG" ] || TONE_LEVEL="$TONE_LEVEL" scripts/make-fixtures.sh "$MUSIC" 60 >/dev/null
+[ -f "$SONG" ] || TONE_LEVEL="$TONE_LEVEL" scripts/fixtures/make-fixtures.sh "$MUSIC" 60 >/dev/null
 # Synced lyrics beside the song, a line every two seconds, for the lyrics.
 python3 -I - "$MUSIC/tone-96k-24.lrc" <<'PY'
 import sys
@@ -47,7 +47,7 @@ sample() {
 run() {
   local label="$1"; shift
   rm -rf "$DATA/db"; mkdir -p "$DATA/db"
-  # Through LaunchServices, or SwiftUI opens no window (see scripts/run.sh).
+  # Through LaunchServices, or SwiftUI opens no window (see scripts/development/run.sh).
   open -n "$APP" --args -libraryDatabase "$DATA/db/library.sqlite" -libraryFolder "$MUSIC" \
     -sidebar songs -logHangs NO "$@"
   local pid=""

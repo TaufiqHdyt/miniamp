@@ -1,7 +1,7 @@
 import Darwin
 
 guard CommandLine.arguments.count == 3 else {
-    fputs("Usage: swift scripts/install-app.swift <staged app> <destination app>\n", stderr)
+    fputs("Usage: swift scripts/development/install-app.swift <staged app> <destination app>\n", stderr)
     exit(EXIT_FAILURE)
 }
 

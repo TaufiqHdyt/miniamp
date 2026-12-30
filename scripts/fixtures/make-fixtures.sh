@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Generates quiet 440 Hz test tones (-20 dBFS) in each supported format.
-# Usage: [TONE_LEVEL=0.1] scripts/make-fixtures.sh [output-dir] [seconds]   (default: Fixtures, 10)
+# Usage: [TONE_LEVEL=0.1] scripts/fixtures/make-fixtures.sh [output-dir] [seconds]   (default: Fixtures, 10)
 # TONE_LEVEL is linear amplitude (0.1 = -20 dBFS); 0 writes silence.
 # Requires afconvert (macOS) and lame (brew bundle).
 set -euo pipefail
