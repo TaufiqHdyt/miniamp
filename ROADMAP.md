@@ -153,6 +153,38 @@ Modern macOS, Apple Music's layout taken further, in phases. The redesign plan a
 
 **Done when:** every phase meets its check in DESIGN.md, and `make app-bench` is no worse than the baseline.
 
+## Discord Rich Presence (development build)
+
+Let listeners opt in to showing **Listening to MiniAmp** on their Discord profile, with the song title, artist, album and playback progress. Keep playback independent of Discord.
+
+### 1. Installation and connection
+
+The Mac App Sandbox blocked direct access to Discord’s Unix socket. The optional build keeps the player sandboxed and uses an unsandboxed XPC helper for local Discord IPC.
+
+- [x] Install the same `miniamp.app` with either command. Only `make install DISCORD=1` bundles the helper and exposes Discord settings. Running `make install` again removes both.
+- [x] Complete a live Discord Desktop handshake using MiniAmp’s public application ID and [direct Rich Presence RPC](https://docs.discord.com/developers/discord-social-sdk/development-guides/setting-rich-presence).
+- [x] Verify both Release builds and their code signatures. Switch builds in a temporary installation and confirm the bundle ID, player sandbox and widget stay intact.
+
+### 2. Playback, privacy and display
+
+- [x] Make sharing and online cover lookup separate opt-ins under Settings → Discord. Exclude both preferences from backups and skip sharing and cover searches in scratch libraries.
+- [x] Send a Listening activity (type 2) with `artist - title` in the member list. Fall back to the title when the artist is missing. Skip tracks without title tags. Keep filenames, paths, audio and embedded covers private.
+- [x] Send the album once on the profile card. Keep whole Unicode characters when shortening long labels. Discord may truncate the displayed line further.
+- [x] Update timestamps on play, resume, seek and track changes. Omit the end time for unknown durations. Ignore stale metadata after skips and avoid clearing the same song on unrelated library edits.
+- [x] Clear activity on pause, stop, disable and quit. Reconnect after Discord or helper interruptions, restore the latest activity and cancel pending retries when sharing is disabled.
+- [x] Use cached public artwork URLs for exact artist and album matches from Apple’s iTunes Search API. Fall back to the `miniamp` logo.
+
+### 3. Verification
+
+- [x] Pass `make check-discord` against a private socket, covering labels, Unicode limits, duplicate album text, missing tags, timestamps, reconnects and clearing. All 258 MiniAmpKit tests also passed.
+- [x] Confirm the desktop screenshot shows **Listening to MiniAmp**, the logo, track details, a progress bar and elapsed and total time. The member list shows a music note and a shortened artist credit.
+- [ ] Check the revised card from a second account and record the Discord client version. Confirm the album appears once, the member list shows `artist - title` for a short track, and the progress bar advances and follows seeks.
+- [ ] Verify rapid skips, gapless playback, crossfade, pause, stop, disable, quit and Discord restarts during live playback. Confirm stale activity clears.
+- [ ] Check online artwork with a matching album and confirm logo fallback when lookup is disabled or has no match.
+- [ ] Check whether Discord animates equalizer bars beside the status. If absent, test a looping image as an optional decorative badge. Live spectrum streaming and synchronized Listen Along are out of scope.
+
+**Done when** another account sees the correct track and progress after a seek, stale activity clears, and the default sandboxed install still works unchanged. Document which visuals the tested client actually displays.
+
 ## Out of scope
 
 - Downloading from streaming services

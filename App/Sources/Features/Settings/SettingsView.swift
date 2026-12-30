@@ -18,6 +18,11 @@ struct SettingsView: View {
             Tab("Keyboard", systemImage: "keyboard") {
                 KeyboardSettings(app: app)
             }
+            #if DISCORD
+            Tab("Discord", systemImage: "music.note") {
+                DiscordSettings(discord: app.discord)
+            }
+            #endif
             Tab("Advanced", systemImage: "slider.vertical.3") {
                 AdvancedSettings(app: app, player: app.player)
             }

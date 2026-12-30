@@ -126,7 +126,7 @@ enum Preferences {
     // MARK: Backups
 
     /// The app's own settings, for a backup: everything in its defaults except what the
-    /// system keeps there (window frames, panel state) and launch-argument test hooks.
+    /// system keeps there (window frames, panel state), launch-argument test hooks, and local Discord consent.
     static func exportable() -> [String: Any] {
         guard let domain = Bundle.main.bundleIdentifier.flatMap(UserDefaults.standard.persistentDomain(forName:)) else { return [:] }
         return domain.filter { key, _ in !excludedPrefixes.contains { key.hasPrefix($0) } && !testHooks.contains(key) }
@@ -143,7 +143,7 @@ enum Preferences {
         }
     }
 
-    private static let excludedPrefixes = ["NS", "Apple", "com.apple."]
+    private static let excludedPrefixes = ["NS", "Apple", "com.apple.", "discord"]
     private static let testHooks: Set<String> = [playbackSessionKey, playbackElapsedKey, "libraryDatabase", "libraryFolder", "autoplay", "sidebar", "hog",
                                                   "sleepAtEndOfTrack", "logHangs"]
 }

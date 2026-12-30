@@ -61,6 +61,8 @@ If your active developer directory points to the Command Line Tools, select [Xco
 | `make release` | A Release build zipped to `build/release/miniamp-<version>-<arch>.zip`, plus a local `v<version>` tag if missing; nothing is pushed. Apple silicon by default (`ARCH=x86_64` or `ARCH=universal`) |
 | `make dmg` | Builds the Release app and packages it as `build/release/miniamp-<version>-<arch>.dmg` without tagging |
 | `make install` | Builds the Release app and installs it at `/Applications/miniamp.app`. Set `APPLICATIONS_DIR` to use another existing directory |
+| `make install DISCORD=1` | Installs the same `/Applications/miniamp.app` with optional Discord Rich Presence |
+| `make check-discord` | Tests Rich Presence against a private local socket without a Discord account |
 | `make clean`   | Deletes the app's `build/` and the Kit's `.build` (`make clean build` builds from scratch) |
 | `make run`     | Builds, launches the app, and streams its trace logs here (`VERBOSE=1` adds system messages) |
 | `make test`    | Runs the `MiniAmpKit` tests (needs Xcode)            |
@@ -79,6 +81,14 @@ If your active developer directory points to the Command Line Tools, select [Xco
 | `make ctl ARGS="fingerprint <file> [<other>]"` | A file's Chromaprint fingerprint, or how alike two files sound |
 
 </details>
+
+### Discord Rich Presence (optional development build)
+
+Quit MiniAmp before switching builds. Both `make install` and `make install DISCORD=1` replace `/Applications/miniamp.app` and use the same sandbox, library, preferences and widget. The Discord build bundles an unsandboxed XPC service to reach Discord Desktop's local socket. It starts when sharing is enabled. Run `make install` again to remove the service and the Discord settings tab.
+
+Start Discord Desktop and open MiniAmp. In Settings → Discord, enable sharing and play a tagged song. Check Discord's activity privacy settings if friends can't see it. The member list shows `artist - title` or just the title when the artist is missing. Discord may shorten long lines. Discord controls the progress display and animated bars. The app uses MiniAmp's public application ID. The default logo uses the Rich Presence asset `miniamp`.
+
+Sharing starts off. While playing, the app sends the title, artist, album and timing to Discord. It skips files without title tags and clears the activity on pause or stop. Optional cover lookup sends artist and album to Apple's iTunes Search API and gives Discord a public image URL for exact matches. Local artwork, filenames and audio stay private. Discord preferences are excluded from library backups.
 
 ### Benchmarks
 

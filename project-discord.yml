@@ -1,0 +1,30 @@
+include:
+  - project.yml
+name: MiniAmpPresence
+targets:
+  miniamp:
+    dependencies:
+      - target: DiscordService
+        embed: true
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DISCORD
+  DiscordService:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - DiscordService
+      - App/Sources/Integrations/Discord/DiscordIPC.swift
+    info:
+      path: build/DiscordService-Info.plist
+      properties:
+        XPCService:
+          ServiceType: Application
+          RunLoopType: dispatch_main
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.miniamp.app.DiscordService
+        SWIFT_VERSION: "6.0"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DISCORD
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: YES

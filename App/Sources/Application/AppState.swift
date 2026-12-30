@@ -149,6 +149,9 @@ final class AppState {
     var editingLyrics: LyricsEditTarget?
     /// Bumped when lyrics are saved, so what shows them reads them again.
     var lyricsRevision = 0
+    #if DISCORD
+    let discord = DiscordPresence()
+    #endif
     /// Media keys and Control Center.
     @ObservationIgnored private var systemNowPlaying: SystemNowPlaying?
     @ObservationIgnored private var playHistory: PlayHistory?
@@ -163,6 +166,9 @@ final class AppState {
         lyricsFinder = LyricsFinder(database: library?.database,
                                     providers: LyricsFinder.standardProviders(userAgent: "miniamp/\(version)"))
         systemNowPlaying = SystemNowPlaying(app: self)
+        #if DISCORD
+        discord.observe(self)
+        #endif
         widgetPublisher = WidgetPublisher(app: self)
         if let library {
             playHistory = PlayHistory(player: player, database: library.database)
