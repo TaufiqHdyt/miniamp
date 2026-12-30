@@ -22,7 +22,7 @@ public final class Player {
     public private(set) var queueHistory: [Int] = []
     private var edits: [PlayQueue<URL>] = []
 
-    private func recordQueueItem() {
+    func recordQueueItem() {
         guard let item = queue.currentIndex, queueHistory.first != item else { return }
         queueHistory.insert(item, at: 0)
         if queueHistory.count > 101 { queueHistory.removeLast() }
@@ -186,7 +186,7 @@ public final class Player {
     /// The ReplayGain for a file, from the library. Called on the main actor as each track starts.
     @ObservationIgnored public var replayGainLookup: (@MainActor (URL) -> ReplayGain?)?
 
-    // Members without `private` are used by the engine setup in Player+Engine.swift.
+    // Internal members are shared by the engine, DSP and track transition extensions.
 
     /// Renders on demand (manual rendering mode): decoding, scheduling, and any resampling.
     @ObservationIgnored let engine = AVAudioEngine()
@@ -442,6 +442,23 @@ public final class Player {
         try await start(position: position, frame: 0, autoplay: true)
     }
 
+    /// Shuffle, repeat or Up Next changed: if the wrong track is already scheduled next, reschedule.
+    private func queueChanged() async {
+        if crossfadeTask != nil {
+            // Worked out for the old next track; do it again for the new one.
+            crossfadeTask?.cancel()
+            crossfadeTask = nil
+            preloadAttempted = false
+        }
+        let upcoming = stopsAfterCurrentTrack ? nil : queue.upcoming(automatic: true).map { queue.order[$0] }
+        if preloadedItem != nil, preloadedItem != upcoming {
+            Self.log.debug("[\(self.playID)] queue changed; rescheduling")
+            seek(to: playhead)
+        } else if preloadedItem == nil {
+            preloadAttempted = false
+        }
+    }
+
     // MARK: - Transport
 
     public func togglePlayPause() async throws {
@@ -611,48 +628,6 @@ public final class Player {
         }
     }
 
-    // MARK: - DSP
-
-    /// A new track is current: look up its ReplayGain and set the gain for it.
-    func trackChanged(to url: URL) {
-        currentReplayGain = replayGainLookup?(url)
-        applyDSP()
-    }
-
-    /// Asks the library again for the current track's ReplayGain (after an analysis measured it).
-    public func reloadReplayGain() {
-        guard let url = queue.current, state != .stopped else { return }
-        trackChanged(to: url)
-    }
-
-    /// Sets the EQ unit from the settings, and the signal path's description of it. Safe while
-    /// playing: the unit's parameters change without stopping anything.
-    func applyDSP() {
-        equalizer.configure(eq)
-        let gain = dspGain
-        eq.globalGain = min(max(Float(gain), -96), 24)
-        guard var path = signalPath else { return }
-        path.processing = graphHasDSP ? processing(gain: gain) : nil
-        if path != signalPath { signalPath = path }
-    }
-
-    /// ReplayGain and the preamps, dB.
-    private var dspGain: Double {
-        var gain = Double(equalizer.isEnabled ? equalizer.preamp : 0)
-        if replayGainMode != .off {
-            gain += currentReplayGain?.gain(replayGainMode, preamp: replayGainPreamp, preventClipping: preventsClipping)
-                ?? replayGainPreamp
-        }
-        return gain
-    }
-
-    func processing(gain: Double? = nil) -> SignalPath.Processing {
-        SignalPath.Processing(
-            equalizer: equalizer.isShaping ? (equalizer.preset?.name ?? "Custom") : nil,
-            replayGain: replayGainMode, trackHasReplayGain: currentReplayGain != nil, gain: gain ?? dspGain,
-            crossfade: crossfadeDuration > 0 ? crossfadeDuration : nil)
-    }
-
     private func restartInPlace(_ reason: String) async {
         guard currentFile != nil, state == .playing || state == .paused else { return }
         Self.log.debug("\(reason, privacy: .public): restarting at current position")
@@ -663,6 +638,8 @@ public final class Player {
         guard let position = queue.position else { return }
         try await start(position: position, frame: frame, autoplay: autoplay, keepDeviceRate: keepDeviceRate)
     }
+
+    // MARK: - Playback progress
 
     /// Ticks once a second, just after the playhead reaches each whole second: that's when
     /// the displayed time changes, and a second is plenty for preloading the next track five
@@ -747,122 +724,6 @@ public final class Player {
 
     static func wholeSeconds(_ time: Duration) -> Int64 { time.components.seconds }
 
-    func preloadNext(after file: TrackFile) {
-        preloadAttempted = true
-        guard !stopsAfterCurrentTrack else { return }
-        guard let next = queue.upcoming(automatic: true) else { return }
-        let item = queue.order[next]
-        let url = queue.items[item]
-        do {
-            guard let device = outputDevice else { return }
-            let nextFile = try openTrack(url, device: device)
-            guard nextFile.canFollow(file) else {
-                Self.log.debug("[\(self.playID)] next is \(nextFile.processingFormat, privacy: .public) (\(String(describing: nextFile.kind), privacy: .public)); a different format, so not gapless")
-                return
-            }
-            nextReservedTail = scheduleTrack(nextFile, from: 0, item: item)
-            preloadedItem = item
-            Self.log.debug("[\(self.playID)] scheduled \(url.lastPathComponent, privacy: .public) gaplessly")
-        } catch {
-            Self.log.error("[\(self.playID)] can't open next \(url.lastPathComponent, privacy: .public): \(error, privacy: .public)")
-        }
-    }
-
-    /// The preloaded segment has started: make it current without touching the engine.
-    private func advance(to segment: TrackScheduler.Segment) {
-        guard segment.nodeStart > currentNodeStart else { return }
-        currentNodeStart = segment.nodeStart
-        // The rest of the track that's playing (after its held-back end, or a crossfade).
-        if segment.continues, segment.token == queue.currentIndex, segment.file === currentFile { return }
-        queue.jump(toItem: segment.token)
-        recordQueueItem()
-        currentFile = segment.file
-        preloadedItem = nil
-        preloadAttempted = false
-        duration = Self.time(segment.file.length, segment.file)
-        // The new track has only just started. Without this the playhead keeps the old
-        // track's end until the next tick, and anything that reads it now (Control Center)
-        // gets that. A tick that got here first sets the exact frame right after.
-        // A crossfade can bring a track in past its start (its leading silence skipped).
-        lastKnownFrame = segment.startFrame
-        setPlayhead(Self.time(segment.startFrame, segment.file), force: true)
-        reservedTail = nextReservedTail
-        nextReservedTail = nil
-        trackStarts += 1
-        if let device = outputDevice {
-            signalPath = SignalPath(file: segment.file, url: queue.items[segment.token], device: device, engine: engine)
-        }
-        playID += 1
-        trackChanged(to: queue.items[segment.token])
-        Self.log.info("[\(self.playID)] → \(self.queue.items[segment.token].lastPathComponent, privacy: .public), without stopping")
-    }
-
-    private func segmentFinished(_ segment: TrackScheduler.Segment) {
-        if let next = scheduler.segments.first {
-            advance(to: next)
-            return
-        }
-        // The track's held-back end never got scheduled (the main actor was held up for
-        // seconds): pick it up from there.
-        if let tail = reservedTail, segment.file === tail.file, state == .playing {
-            Self.log.notice("[\(self.playID)] the end of the track wasn't scheduled in time; resuming there")
-            seek(to: Self.time(tail.start, tail.file))
-            return
-        }
-        guard state == .playing, segment.nodeStart >= currentNodeStart else { return }
-        Self.log.debug("[\(self.playID)] finished playing")
-        let gen = generation
-        Task {
-            // The last frames are rendered but still in the hardware's buffers; let them out
-            // before the output is stopped or switched.
-            try? await Task.sleep(for: Self.drainTime)
-            guard gen == generation else { return }
-            await trackEnded()
-        }
-    }
-
-    /// Nothing was scheduled after the track that just ended: start the next one from scratch
-    /// (it has a different format) or stop at the end of the queue.
-    private func trackEnded() async {
-        if stopsAfterCurrentTrack {
-            stopsAfterCurrentTrack = false
-            Self.log.debug("[\(self.playID)] stopping after the track, as asked")
-            if let next = queue.upcoming(automatic: false), next != queue.position {
-                do { try await start(position: next, frame: 0, autoplay: false) } catch { stop() }
-            } else {
-                stop()
-            }
-            onStoppedAfterTrack?()
-            return
-        }
-        guard let next = queue.upcoming(automatic: true) else {
-            stop()
-            return
-        }
-        do {
-            try await start(position: next, frame: 0, autoplay: true)
-        } catch {
-            Self.log.error("can't continue: \(error, privacy: .public)")
-        }
-    }
-
-    /// Shuffle, repeat or Up Next changed: if the wrong track is already scheduled next, reschedule.
-    private func queueChanged() async {
-        if crossfadeTask != nil {
-            // Worked out for the old next track; do it again for the new one.
-            crossfadeTask?.cancel()
-            crossfadeTask = nil
-            preloadAttempted = false
-        }
-        let upcoming = stopsAfterCurrentTrack ? nil : queue.upcoming(automatic: true).map { queue.order[$0] }
-        if preloadedItem != nil, preloadedItem != upcoming {
-            Self.log.debug("[\(self.playID)] queue changed; rescheduling")
-            seek(to: playhead)
-        } else if preloadedItem == nil {
-            preloadAttempted = false
-        }
-    }
-
     private func currentFrame() -> AVAudioFramePosition {
         guard state == .playing, let (segment, frame) = scheduler.currentPosition(),
               segment.nodeStart == currentNodeStart else { return lastKnownFrame }
@@ -884,21 +745,5 @@ public final class Player {
         scopedURLs = []
         scopedFolder?.stopAccessingSecurityScopedResource()
         scopedFolder = nil
-    }
-}
-
-/// A stopped callback stream produces no render errors. Check the node clock
-/// independently of sample amplitudes so silent passages are still valid audio.
-struct PlaybackProgress {
-    private var frame: AVAudioFramePosition?
-    private var since: ContinuousClock.Instant?
-
-    mutating func stalled(at current: AVAudioFramePosition?, now: ContinuousClock.Instant = .now) -> Bool {
-        guard let since, frame == current else {
-            frame = current
-            self.since = now
-            return false
-        }
-        return now - since >= .seconds(1.5)
     }
 }
