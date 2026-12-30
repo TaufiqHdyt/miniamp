@@ -2,13 +2,22 @@
 
 [![macOS CI](https://github.com/TaufiqHdyt/miniamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TaufiqHdyt/miniamp/actions/workflows/ci.yml)
 
-MiniAmp is a native macOS music player for music stored on your Mac or an external drive.
+MiniAmp is a native macOS player for music on your Mac or an external drive. Browse albums, queue tracks, and follow synced lyrics while you listen.
 
-![MiniAmp in dark mode, browsing a sample album library with playback controls below](docs/screenshots/miniamp-albums.png)
+[Build and run](#build-and-run-from-source) · [Keyboard shortcuts](#keyboard-shortcuts) · [Benchmarks](docs/benchmarks/README.md) · [Architecture](docs/architecture/README.md) · [Roadmap](ROADMAP.md)
 
-- Browse your library by song, album, or artist, manage playlists, and find duplicate tracks by metadata or sound.
-- Play music with gapless transitions where formats match, or use DSP mode for EQ and crossfade. MiniAmp also supports bit-perfect playback on compatible setups.
-- Read synced lyrics, track your listening history, and back up your library.
+![MiniAmp showing ten albums in the sample library with playback controls below](docs/screenshots/miniamp-albums.png)
+
+## Listening with MiniAmp
+
+- **Library** — Browse by song, album, or artist. Build smart playlists, export playlists as M3U8, and find duplicates by tags or audio fingerprint.
+- **Playback** — Play FLAC, ALAC, AAC, MP3, and DSD files. Use bit-perfect playback on compatible hardware or switch to DSP for EQ and crossfade. Tracks with the same sample rate and channel count can play gaplessly.
+- **Lyrics** — Read embedded lyrics or place a matching `.lrc` file beside a track in a library folder. Online lookup is optional and off by default.
+- **Listening history** — Revisit recent plays and see which songs and artists you played most over the year.
+
+| Songs | Synced lyrics |
+| --- | --- |
+| [![Songs in the sample library](docs/screenshots/miniamp-songs.png)](docs/screenshots/miniamp-songs.png) | [![Now Playing with the current lyric highlighted](docs/screenshots/miniamp-lyrics.png)](docs/screenshots/miniamp-lyrics.png) |
 
 ## Build and run from source
 
@@ -24,9 +33,21 @@ open build/Build/Products/Debug/miniamp.app
 
 In MiniAmp, choose **File › Add Music Folder…** to import your library, or **File › Open Files…** to play individual files.
 
-See the [roadmap](ROADMAP.md) for planned work and the [contribution guide](CONTRIBUTING.md) for development and bug reports.
+## Keyboard shortcuts
+
+| Action | Default shortcut |
+| --- | --- |
+| Search the current page | ⌘F |
+| Jump to a song | ⇧⌘J |
+| Jump to a time in the current track | ⌘J |
+| Switch between Songs, Queue, and Now Playing | ⌘1, ⌘2, ⌘3 |
+| Show lyrics | ⌥⌘L |
+| Find a command | ⇧⌘P |
+| Show keyboard shortcuts | ⌥⌘/ |
 
 ## Development setup
+
+See the [contribution guide](CONTRIBUTING.md) for development and bug reports. The [architecture guide](docs/architecture/README.md) explains where to put a change and how to check it.
 
 If your active developer directory points to the Command Line Tools, select [Xcode](https://apps.apple.com/app/xcode/id497799835) with `sudo xcode-select -s /Applications/Xcode.app` before building.
 
@@ -44,12 +65,25 @@ If your active developer directory points to the Command Line Tools, select [Xco
 | `make run`     | Builds, launches the app, and streams its trace logs here (`VERBOSE=1` adds system messages) |
 | `make test`    | Runs the `MiniAmpKit` tests (needs Xcode)            |
 | `make fixtures`| Writes 10 s test tones in every format, plus a mono file, to `Fixtures/` |
+
+<details>
+<summary>Playback, library, and lyrics commands</summary>
+
+| Command | What it does |
+| --- | --- |
 | `make ctl ARGS="devices"` | Shows the output device's rates and physical formats |
 | `make ctl ARGS="play <file>..."` | Plays files as a queue outside the sandbox and prints the signal path. Options: `--seconds N`, `--seek S`, `--device NAME`, `--hog`, `--repeat off\|all\|one`, `--shuffle`, `--dsp`, `--eq PRESET`, `--gain DB`, `--lyrics` (prints each synced line as the player reaches it; `--lyrics-offset MS` shifts them) |
 | `make ctl ARGS="lyrics [--online] <file>"` | Shows a file's lyrics (sidecar `.lrc` or tags) and where they came from; `--online` asks LRCLIB, NetEase Cloud Music, then Lyrics.ovh when it has none (`--provider lrclib\|netease\|lyricsOvh`, repeatable, picks and orders them) |
 | `make ctl ARGS="volume [0-1]"` | Reads or sets the default output device's own volume |
 | `make ctl ARGS="library scan <folder>"` | Scans a folder into a scratch library (`$TMPDIR/miniampctl`, or `--db PATH`) and reports scan time and the longest main-actor stall. Also `library search <words>`, `library watch` (follows file changes live), `library stats`, `library history` (the last 50 plays), and `library recap [YEAR]` (listening stats), `library duplicates [--sound]`, `library backup <file>` and `library restore <file>` |
 | `make ctl ARGS="fingerprint <file> [<other>]"` | A file's Chromaprint fingerprint, or how alike two files sound |
+
+</details>
+
+### Benchmarks
+
+| Command | What it measures |
+| --- | --- |
 | `make library-bench` | Generates a 10,000-track fake library in `/tmp/miniamp-library` (`TRACKS=N`), then scans it cold and again with nothing changed |
 | `make bench`   | Measures CPU, energy impact, wakeups, and memory while playing silent files in each format (`SECS=N` per case, default 30). Quit miniamp first |
 | `make app-bench` | The same for the app: idle, then playing with Up Next, Lyrics, the inspector closed, and the visualizer, on a scratch library in its container (`SECS=N`, `CONFIG=Release`). Needs the screen on: a covered window or a locked screen draws nothing. Quit miniamp first |
@@ -95,6 +129,9 @@ scripts/                  benchmarks/, fixtures/, checks/ and development/
 
 ## Known limitations
 
+<details>
+<summary>Signing, compatibility, playback, lyrics, and library backups</summary>
+
 - Builds are signed ad hoc, with no team. Hardened runtime is on in `project.yml`, but Xcode only applies it when signing with a real identity, so set a team (and a Developer ID to distribute) to get a hardened, notarizable app.
 - The minimum is macOS 15. Only macOS 27 has been run; on earlier systems the engine uses the older `AVAudioEngine` calls (`play()`, `connect`, `outputNode.audioUnit`) in place of their macOS 27 replacements.
 - Tracks only join gaplessly when they share a format (sample rate and channel count). Otherwise, if the device stays at the same rate (a fixed-rate device such as a Bluetooth speaker, or a file it resamples), the next track starts on the running output after a few milliseconds of silence. If the device has to change rate, the switch takes about half a second.
@@ -111,6 +148,8 @@ scripts/                  benchmarks/, fixtures/, checks/ and development/
 - Crossfade works in DSP mode, between songs with the same sample rate and channel count; other pairs join as they would without it. It doesn't stretch tempos, so beats a few BPM apart drift a little over a long fade. A change to it applies from the next song scheduled, and a song you seek within its last seven seconds plays to its end without one.
 - DSD as DoP is a setting, off by default, because a DAC can't be asked whether it takes DoP: one that doesn't plays it as noise. DoP is only used in bit-perfect mode on a device that runs at the DoP rate (176.4 kHz for DSD64) with 24-bit samples, and miniamp's volume doesn't apply. Everywhere else DSD is converted to 88.2 kHz PCM at DSD's own scale, so it plays about 6 dB quieter than a PCM master of the same recording. DST-compressed DFF files aren't supported.
 - There are two volumes. The slider in the player bar is miniamp's own, as in Apple Music: below 100% it scales the samples, so playback isn't bit-perfect (the quality icon says so). The device's volume, under the output menu, changes the hardware level and keeps the samples intact.
+
+</details>
 
 ## License
 
