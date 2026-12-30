@@ -375,87 +375,9 @@ final class AppState {
         }
     }
 
-    /// Creates a playlist (holding `tracks`, if any), shows it, and starts editing its name.
-    func newPlaylist(with tracks: [TrackInfo] = []) {
-        guard let library else { return }
-        let taken = Set(playlists.map(\.name))
-        let name = (1...).lazy.map { $0 == 1 ? "Untitled Playlist" : "Untitled Playlist \($0)" }.first { !taken.contains($0) }!
-        perform { [self] in
-            let id = try await library.createPlaylist(named: name, trackIds: tracks.compactMap(\.track.id))
-            guard await reloadPlaylists() else { return }
-            sidebarRequest = .playlist(id)
-            renamingPlaylist = id
-        }
-    }
-
-    func add(_ tracks: [TrackInfo], toPlaylist id: Int64) {
-        guard let library else { return }
-        perform { try await library.addToPlaylist(id, trackIds: tracks.compactMap(\.track.id)) }
-    }
-
     /// The songs being dragged out of a track list, while the drag lasts: a drop in the
     /// sidebar takes these, in their order, rather than looking the files up.
     @ObservationIgnored var draggedTracks: [TrackInfo]?
-
-    /// Songs dropped on a playlist in the sidebar, or on its + (`playlist` nil: a new playlist
-    /// of them). From a track list, or files from the Finder that are in the library.
-    func dropTracks(_ providers: [NSItemProvider], onPlaylist playlist: Int64?) -> Bool {
-        guard let library else { return false }
-        let finish: ([TrackInfo]) -> Void = { [self] tracks in
-            guard !tracks.isEmpty else { return }
-            if let playlist { add(tracks, toPlaylist: playlist) } else { newPlaylist(with: tracks) }
-        }
-        if let dragged = draggedTracks {
-            finish(dragged)
-            return true
-        }
-        let loads = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
-        guard !loads.isEmpty else { return false }
-        Task { [self] in
-            // One at a time, so the songs keep the order they were dropped in.
-            var wanted: [URL] = []
-            for provider in loads {
-                let text: String? = await withCheckedContinuation { done in
-                    _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
-                        done.resume(returning: (object as? NSURL)?.absoluteString)
-                    }
-                }
-                if let url = text.flatMap(URL.init(string:)) { wanted.append(url) }
-            }
-            do {
-                let found = try await library.tracks(at: wanted)
-                finish(wanted.compactMap { found[$0] })
-            } catch {
-                self.error = "\(error)"
-            }
-        }
-        return true
-    }
-
-    /// Plays a playlist, or adds it to Up Next.
-    func play(playlist id: Int64, shuffled: Bool = false, enqueueNext: Bool? = nil) {
-        guard let library else { return }
-        perform { [self] in
-            let tracks = try await library.tracks(in: .playlist(id), sort: TrackSort(.playlistOrder))
-            if let enqueueNext { enqueue(tracks, next: enqueueNext) } else { play(tracks, from: nil, shuffled: shuffled) }
-        }
-    }
-
-    /// Asks where to save, then writes the playlist there as M3U8.
-    func exportPlaylist(_ playlist: PlaylistSummary) {
-        guard let library else { return }
-        let panel = NSSavePanel()
-        panel.title = "Export Playlist"
-        panel.nameFieldStringValue = playlist.name.replacingOccurrences(of: "/", with: "-") + ".m3u8"
-        panel.allowedContentTypes = [UTType(filenameExtension: "m3u8") ?? .m3uPlaylist]
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        perform {
-            let tracks = try await library.tracks(in: .playlist(playlist.id), sort: TrackSort(.playlistOrder))
-            let text = M3U8.export(tracks, name: playlist.name, savedIn: url.deletingLastPathComponent())
-            try Data(text.utf8).write(to: url, options: .atomic)
-        }
-    }
 
     // MARK: Lyrics
 
@@ -590,77 +512,6 @@ final class AppState {
     func analyzeLoudness(of tracks: [TrackInfo]) {
         library?.analyzeLoudness(trackIds: tracks.filter { !$0.track.isEvicted }.compactMap(\.track.id))
     }
-
-    // MARK: Tags
-
-    func editTags(of tracks: [TrackInfo]) {
-        let local = tracks.filter { !$0.track.isEvicted }
-        guard !local.isEmpty else { return }
-        editingTags = TagEditTarget(tracks: local)
-    }
-
-    /// Saves the Get Info sheet's changes. The file playing now, and the one queued after it
-    /// (opened early for gapless playback), are replaced rather than edited in place.
-    func saveTags(_ changes: TagChanges, of tracks: [TrackInfo]) {
-        guard let library else { return }
-        let open = openFiles
-        perform {
-            try await library.editTags(of: tracks.map(\.track), changes, openFiles: open)
-            if changes.lyrics != nil { self.lyricsRevision += 1 }
-        }
-    }
-
-    /// The file playing now, and the one queued after it (opened early for gapless playback):
-    /// edits replace them rather than writing in place.
-    private var openFiles: Set<String> {
-        var open: Set<String> = []
-        if let current = currentURL { open.insert(LibraryPaths.normalized(current.path)) }
-        if let next = player.queue.upcoming(automatic: true) {
-            open.insert(LibraryPaths.normalized(player.queue.item(atPosition: next).path))
-        }
-        return open
-    }
-
-    // MARK: Editing lyrics
-
-    /// Opens the lyrics editor for the song playing, on its lyrics as they're stored: the
-    /// `.lrc` beside it, its tags, or (found online) written out as LRC. Library songs only.
-    func editLyrics() {
-        guard let url = currentURL, let library else { return }
-        perform {
-            guard let info = try await library.tracks(at: [url])[url] else {
-                self.error = "Only songs in the library can have their lyrics edited. Add its folder with File › Add Music Folder…"
-                return
-            }
-            guard !info.track.isEvicted else {
-                self.error = "This song is in iCloud. Play it once to download it, then edit its lyrics."
-                return
-            }
-            var text = ""
-            var source: FoundLyrics.Source?
-            let enabled = self.lyricsProviders.enabled
-            if case .found(let found) = try? await self.lyricsFinder.find(for: url, online: .cachedOnly, using: enabled) {
-                source = found.source
-                text = await LocalLyrics.text(of: found.source, for: url) ?? found.lyrics.lrc
-            }
-            self.editingLyrics = LyricsEditTarget(info: info, url: url, text: text, source: source,
-                                                  sidecar: LocalLyrics.sidecar(for: url))
-        }
-    }
-
-    /// Saves the lyrics editor's text (nil removes the lyrics) where it was asked to go. With
-    /// `trashingSidecar`, the `.lrc` beside the song goes to the Trash: saving to the tags, it
-    /// would be shown instead.
-    func saveLyrics(_ text: String?, for target: LyricsEditTarget, to destination: Library.LyricsDestination,
-                    trashingSidecar: Bool) {
-        guard let library else { return }
-        let open = openFiles
-        perform {
-            try await library.saveLyrics(text, for: target.info.track, to: destination,
-                                         trashing: trashingSidecar ? target.sidecar : nil, openFiles: open)
-            self.lyricsRevision += 1
-        }
-    }
 }
 
 enum FullView: Hashable {
@@ -673,23 +524,4 @@ enum FullView: Hashable {
         case .visualizer: "Visualizer"
         }
     }
-}
-
-/// The song a lyrics editor edits, and its lyrics as they were.
-struct LyricsEditTarget: Identifiable {
-    let id = UUID()
-    let info: TrackInfo
-    let url: URL
-    /// The lyrics' text as stored; empty when there are none.
-    let text: String
-    /// Where they came from; nil when there were none.
-    let source: FoundLyrics.Source?
-    /// A `.lrc` beside the song, if there is one.
-    let sidecar: URL?
-}
-
-/// The tracks a Get Info sheet edits.
-struct TagEditTarget: Identifiable {
-    let id = UUID()
-    let tracks: [TrackInfo]
 }
