@@ -37,7 +37,6 @@ public enum LibraryQueries {
             """, arguments: [limit])
     }
 
-    /// Artwork keys any track or album refers to (for ArtworkCache.prune).
     /// Whether the library tracks at two paths (as the library spells them) are on the same album.
     public static func sameAlbum(_ a: String, _ b: String, _ db: Database) throws -> Bool {
         try Bool.fetchOne(db, sql: """
@@ -46,6 +45,7 @@ public enum LibraryQueries {
             """, arguments: [a, b]) ?? false
     }
 
+    /// Keys referenced by tracks or albums, for ArtworkCache.prune(keeping:).
     public static func artworkKeys(_ db: Database) throws -> Set<String> {
         try Set(String.fetchAll(db, sql: """
             SELECT artworkKey FROM track WHERE artworkKey IS NOT NULL

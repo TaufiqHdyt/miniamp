@@ -9,6 +9,8 @@ Use the [repository layout](../../README.md#layout) to find the existing owner. 
 - Put reusable app controls in `DesignSystem/`. Use `Shared/` for code compiled by both the app and widget, including theme tokens and the now-playing snapshot.
 - Keep system publishing in `Integrations/`. The app writes the snapshot through `WidgetPublisher` and the widget renders it.
 
+Run `make check-artwork` after changing Now Playing artwork. For the optional Discord build, keep playback updates and cover lookup in `App/Sources/Integrations/Discord/`. The XPC entry point in `DiscordService/main.swift` uses `DiscordIPC.swift` to reach Discord Desktop. Run `make check-discord` for the socket protocol and `make discord-app` to verify the embedded service builds and signs.
+
 ## MiniAmpKit
 
 Put reusable behavior under `Packages/MiniAmpKit/Sources/MiniAmpKit/`. For example, a new tag can involve reading and writing in `Metadata/`, persistence in `Database/`, queries in `Library/` and presentation in the app. Keep SwiftUI out of these package changes.

@@ -62,6 +62,7 @@ If your active developer directory points to the Command Line Tools, select [Xco
 | `make dmg` | Builds the Release app and packages it as `build/release/miniamp-<version>-<arch>.dmg` without tagging |
 | `make install` | Builds the Release app and installs it at `/Applications/miniamp.app`. Set `APPLICATIONS_DIR` to use another existing directory |
 | `make install DISCORD=1` | Installs the same `/Applications/miniamp.app` with optional Discord Rich Presence |
+| `make check-artwork` | Tests concurrent requests for Now Playing artwork |
 | `make check-discord` | Tests Rich Presence against a private local socket without a Discord account |
 | `make clean`   | Deletes the app's `build/` and the Kit's `.build` (`make clean build` builds from scratch) |
 | `make run`     | Builds, launches the app, and streams its trace logs here (`VERBOSE=1` adds system messages) |
@@ -74,10 +75,10 @@ If your active developer directory points to the Command Line Tools, select [Xco
 | Command | What it does |
 | --- | --- |
 | `make ctl ARGS="devices"` | Shows the output device's rates and physical formats |
-| `make ctl ARGS="play <file>..."` | Plays files as a queue outside the sandbox and prints the signal path. Options: `--seconds N`, `--seek S`, `--device NAME`, `--hog`, `--repeat off\|all\|one`, `--shuffle`, `--dsp`, `--eq PRESET`, `--gain DB`, `--lyrics` (prints each synced line as the player reaches it; `--lyrics-offset MS` shifts them) |
+| `make ctl ARGS="play <file>..."` | Plays files as a queue outside the sandbox and prints the signal path. Options: `--seconds N`, `--seek S`, `--device NAME`, `--hog`, `--repeat off\|all\|one`, `--shuffle`, `--dsp`, `--eq PRESET`, `--gain DB`, `--crossfade S` (add `--no-beats` for a plain fade), `--app-volume V` (0–1), `--lyrics` (prints each synced line as the player reaches it; `--lyrics-offset MS` shifts them) |
 | `make ctl ARGS="lyrics [--online] <file>"` | Shows a file's lyrics (sidecar `.lrc` or tags) and where they came from; `--online` asks LRCLIB, NetEase Cloud Music, then Lyrics.ovh when it has none (`--provider lrclib\|netease\|lyricsOvh`, repeatable, picks and orders them) |
 | `make ctl ARGS="volume [0-1]"` | Reads or sets the default output device's own volume |
-| `make ctl ARGS="library scan <folder>"` | Scans a folder into a scratch library (`$TMPDIR/miniampctl`, or `--db PATH`) and reports scan time and the longest main-actor stall. Also `library search <words>`, `library watch` (follows file changes live), `library stats`, `library history` (the last 50 plays), and `library recap [YEAR]` (listening stats), `library duplicates [--sound]`, `library backup <file>` and `library restore <file>` |
+| `make ctl ARGS="library scan <folder>... [--no-artwork]"` | Scans a folder into a scratch library (`$TMPDIR/miniampctl`, or `--db PATH`) and reports scan time and the longest main-actor stall. Also `library search <words>`, `library watch` (follows file changes live), `library stats`, `library browse` (query timings), `library autoplay <words>` (preview recommendations), `library history` (the last 50 plays), and `library recap [YEAR]` (listening stats), `library duplicates [--sound]`, `library backup <file>` and `library restore <file>` |
 | `make ctl ARGS="fingerprint <file> [<other>]"` | A file's Chromaprint fingerprint, or how alike two files sound |
 
 </details>
@@ -94,13 +95,13 @@ Sharing starts off. While playing, the app sends the title, artist, album and ti
 
 | Command | What it measures |
 | --- | --- |
-| `make library-bench` | Generates a 10,000-track fake library in `/tmp/miniamp-library` (`TRACKS=N`), then scans it cold and again with nothing changed |
+| `make library-bench` | Generates 10,000 tracks by default (`TRACKS=N`), scans twice against the same database, then removes the temporary library and database |
 | `make bench`   | Measures CPU, energy impact, wakeups, and memory while playing silent files in each format (`SECS=N` per case, default 30). Quit miniamp first |
 | `make app-bench` | The same for the app: idle, then playing with Up Next, Lyrics, the inspector closed, and the visualizer, on a scratch library in its container (`SECS=N`, `CONFIG=Release`). Needs the screen on: a covered window or a locked screen draws nothing. Quit miniamp first |
 
 See the [benchmark reports](docs/benchmarks/README.md) for playback, UI and library measurements and reproduction steps.
 
-`MiniAmp.xcodeproj` is generated and not committed. Edit `project.yml` and run `make project` instead of changing build settings in Xcode.
+XcodeGen generates both projects. Edit `project.yml` for shared settings and run `make project` for `MiniAmp.xcodeproj`. The optional build adds `project-discord.yml`. Run `make discord-project` for `MiniAmpPresence.xcodeproj` or `make discord-app` to build it without installing.
 
 ## Layout
 
@@ -109,11 +110,12 @@ App/Sources/
   Application/            Entry point, app state, commands, preferences and window navigation
   Features/               Library, Player, NowPlaying, Lyrics, Visualizer and Settings
   DesignSystem/           Reusable SwiftUI components, artwork and surfaces
-  Integrations/           System Now Playing and widget publishing
+  Integrations/           System Now Playing, widget publishing and optional Discord presence
   Support/                Formatting, window visibility and hang logging
+DiscordService/           Optional XPC service for Discord Desktop
 Shared/                   Theme, now-playing snapshot and playback intents shared with the widget
 Widget/                   Now Playing widget (WidgetKit extension)
-Packages/MiniAmpKit/      Everything testable: playback, library, database
+Packages/MiniAmpKit/      Playback, library, database, CLI and tests
   Sources/TagLibBridge    C++ shim with a C API over TagLib, which is built from source with it (vendor/; see VENDORED.txt)
   Sources/CEBUR128        libebur128 (EBU R128 loudness), vendored unmodified
   Sources/CChromaprint    Chromaprint (audio fingerprints, for duplicates), vendored unmodified; see VENDORED.txt
@@ -134,6 +136,7 @@ Packages/MiniAmpKit/      Everything testable: playback, library, database
   Sources/miniampctl      Developer CLI for devices, playback and library operations
   Tests/MiniAmpKitTests/  Tests grouped by domain, shared helpers in Support/ and resources in Fixtures/
 project.yml               XcodeGen spec for the app and widget
+project-discord.yml       Extends project.yml with the Discord service and DISCORD flag
 scripts/                  benchmarks/, fixtures/, checks/ and development/
 ```
 

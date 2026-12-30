@@ -1,5 +1,4 @@
-// From the repository root, with build/ present:
-// swiftc -swift-version 6 App/Sources/Integrations/NowPlayingArtwork.swift scripts/checks/check-now-playing-artwork.swift -o build/ArtworkCheck && build/ArtworkCheck
+// Run with make check-artwork.
 import AppKit
 import MediaPlayer
 

@@ -103,11 +103,21 @@ app-bench:
 
 # Cold scan of a generated library, then a rescan with nothing changed. TRACKS=N (default 10000).
 library-bench:
-	scripts/fixtures/make-library.py $(or $(TRACKS),10000) /tmp/miniamp-library
 	swift build --package-path Packages/MiniAmpKit -c release --product miniampctl
-	rm -rf /tmp/miniamp-library-db
-	Packages/MiniAmpKit/.build/release/miniampctl library scan /tmp/miniamp-library --db /tmp/miniamp-library-db/library.sqlite
-	Packages/MiniAmpKit/.build/release/miniampctl library scan /tmp/miniamp-library --db /tmp/miniamp-library-db/library.sqlite
+	@set -e; \
+	  scratch=$$(mktemp -d); \
+	  trap 'rm -rf "$$scratch"' EXIT; \
+	  scripts/fixtures/make-library.py "$(or $(TRACKS),10000)" "$$scratch/music"; \
+	  ctl=Packages/MiniAmpKit/.build/release/miniampctl; \
+	  "$$ctl" library scan "$$scratch/music" --db "$$scratch/library.sqlite"; \
+	  "$$ctl" library scan "$$scratch/music" --db "$$scratch/library.sqlite"
+
+.PHONY: check-artwork
+check-artwork:
+	mkdir -p build
+	swiftc -swift-version 6 -module-cache-path build/ModuleCache -o build/check-artwork \
+	  App/Sources/Integrations/NowPlayingArtwork.swift scripts/checks/check-now-playing-artwork.swift
+	build/check-artwork
 
 .PHONY: check-discord
 check-discord:

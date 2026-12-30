@@ -3,13 +3,15 @@
 
 Usage: scripts/fixtures/make-library.py [tracks] [output-dir]   (default: 10000, /tmp/miniamp-library)
 
+The output directory must not already exist.
+
 Albums of 10 one-second tracks under Artist/Album/, by format:
   60% MP3 with ID3v2 tags and an embedded cover,
   35% FLAC with Vorbis comments and a cover.png in the folder,
    5% ALAC with no tags at all (titles come from file names).
 Requires afconvert (macOS) and lame (brew bundle).
 """
-import os, random, shutil, struct, subprocess, sys, tempfile, wave, zlib, math
+import os, random, struct, subprocess, sys, tempfile, wave, zlib, math
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 10000
 OUT = sys.argv[2] if len(sys.argv) > 2 else "/tmp/miniamp-library"
@@ -71,8 +73,12 @@ def templates(work):
     return {ext: open(os.path.join(work, "t." + ext), "rb").read() for ext in ("mp3", "flac", "m4a")}
 
 def main():
-    if os.path.exists(OUT):
-        shutil.rmtree(OUT)
+    if N < 1:
+        sys.exit("Track count must be positive")
+    try:
+        os.makedirs(OUT)
+    except FileExistsError:
+        sys.exit(f"Output already exists, choose a new directory: {OUT}")
     with tempfile.TemporaryDirectory() as work:
         t = templates(work)
     written, album_no = 0, 0

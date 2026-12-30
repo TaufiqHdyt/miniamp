@@ -13,7 +13,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Show toolchain
@@ -25,5 +25,7 @@ jobs:
       - name: Test MiniAmpKit
         # Timing-sensitive audio tests share the runner's audio resources.
         run: swift test --package-path Packages/MiniAmpKit --no-parallel
+      - name: Check Now Playing artwork and Discord IPC
+        run: make check-artwork check-discord
       - name: Build the app and widget
         run: make build

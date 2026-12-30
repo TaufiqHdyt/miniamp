@@ -45,6 +45,15 @@ import Testing
         try db.writer.read { try Album.filter(Column("title") == title).fetchOne($0)!.id! }
     }
 
+    @Test func artworkKeysIncludeTrackAndAlbumReferences() throws {
+        let keys = try db.writer.write { d in
+            try d.execute(sql: "UPDATE track SET artworkKey = 'cover' WHERE title = 'Encore'")
+            try d.execute(sql: "UPDATE album SET artworkKey = 'sleeve' WHERE title = 'Solo'")
+            return try LibraryQueries.artworkKeys(d)
+        }
+        #expect(keys == ["cover", "sleeve"])
+    }
+
     @Test func artistsIncludeAlbumArtistsWithCounts() throws {
         let artists = try db.writer.read { try LibraryQueries.artists($0) }
         #expect(artists.map(\.name) == ["Alpha", "Beta", "Various"])
