@@ -54,6 +54,8 @@ If your active developer directory points to the Command Line Tools, select [Xco
 | `make bench`   | Measures CPU, energy impact, wakeups, and memory while playing silent files in each format (`SECS=N` per case, default 30). Quit miniamp first |
 | `make app-bench` | The same for the app: idle, then playing with Up Next, Lyrics, the inspector closed, and the visualizer, on a scratch library in its container (`SECS=N`, `CONFIG=Release`). Needs the screen on: a covered window or a locked screen draws nothing. Quit miniamp first |
 
+See the [benchmark reports](docs/benchmarks/README.md) for playback, UI and library measurements and reproduction steps.
+
 `MiniAmp.xcodeproj` is generated and not committed. Edit `project.yml` and run `make project` instead of changing build settings in Xcode.
 
 ## Layout

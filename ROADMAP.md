@@ -138,7 +138,7 @@ Modern macOS, Apple Music's layout taken further, in phases. The redesign plan a
   - [x] Lyrics timing as a labelled menu; ∞ in Up Next's Autoplay section
   - [x] Full-window Now Playing shares one Up Next queue and keeps song details and transport in the player bar
   - [x] Synced lyrics follow a seek in the lyrics follower test
-  - [x] Synced lyrics and visualizer CPU below the recorded baseline ([benchmark results](docs/design/baseline-2026-11-18/bench.txt))
+  - [x] Synced lyrics and visualizer CPU below the recorded baseline ([benchmark results](docs/benchmarks/baseline-2026-11-18.txt))
 - [x] Phase 4: Listening Stats, Duplicates, and Settings (#60)
   - [x] Headline cards, tinted charts, and top-list shelves
   - [x] Duplicate copies shown together with covers and formats

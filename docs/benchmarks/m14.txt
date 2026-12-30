@@ -1,0 +1,26 @@
+M14 • 2026-12-30 • 30 seconds per case
+
+Playback • Release miniampctl
+case                         cpu%   energy wakeup/s   mem MB   coreaud%
+idle (no playback)           0.00     0.00      0.0      1.4       0.89
+FLAC 44.1/16                 0.79     1.09    132.3      6.8       1.92
+FLAC 44.1/16 mono            0.99     1.20    101.8      6.6       1.88
+FLAC 96/24                   0.98     1.21     97.5      6.7       0.88
+FLAC 192/24 (SRC→96)       8.75     8.97     83.8      8.4       0.80
+ALAC 88.2/24                 0.94     1.20    126.8      7.2       1.13
+AAC 48                       1.05     1.29    102.3      6.6       1.80
+MP3 44.1                     1.25     1.49     80.9      6.7       1.75
+FLAC 96/24 hog               0.84     1.14    123.1      7.0       2.48
+FLAC 96/24 DSP               0.94     1.16     84.7      6.8       1.41
+DSD64 → PCM 88.2           2.19     2.51    127.8      6.4       0.79
+DSD128 → PCM 88.2          3.31     3.71    155.7      6.5       0.78
+DSD64 → PCM, DSP           1.66     1.80     66.0      6.9       1.30
+
+App • Debug with waveform enabled
+case (Debug)                         cpu%   energy wakeup/s   mem MB
+idle, window open                    0.04     0.04      4.8     54.0
+playing 96/24, Up Next               1.60     1.66     26.2     62.0
+playing 96/24, Up Next closed        0.74     0.85     79.6     72.0
+playing 96/24, lyrics (synced)       4.21     5.21    446.3     65.0
+playing 96/24, visualizer            1.65     2.07    351.5     61.0
+playing 96/24, waveform              0.72     0.81     49.5     54.0
