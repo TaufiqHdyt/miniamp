@@ -12,7 +12,7 @@ The plan for redesigning miniamp's interface: modern macOS, Apple Music's layout
 
 ## Design baseline
 
-The [README](README.md) shows the current app. The observations below describe the interface reviewed on 18 November 2026. See the [baseline benchmark results](docs/design/baseline-2026-11-18/bench.txt) for performance measurements.
+The [README](README.md) shows the current app. The observations below describe the interface reviewed on 18 November 2026. See the [baseline benchmark results](docs/benchmarks/baseline-2026-11-18.txt) for performance measurements.
 
 - **The inspector costs a quarter of the window to say "Nothing Playing".** On Artists there are two empty states side by side.
 - **Songs shows only the Title column**, with the rest of the row empty.

@@ -1,0 +1,56 @@
+M14 • 2026-12-30 • Release miniampctl
+
+10,000 generated tracks • cold scan, unchanged scan and browse
+10000 files: 10000 added, 0 updated, 0 moved, 0 removed, 0 unreadable, 0 offloaded (read 10000)
+scan time: 3.73 s; longest main-actor stall: 26 ms
+library: 10000 tracks, 954 albums, 288 artists, 957 cover images, 2 h of audio
+database: 8.8 MB at <scratch>/db/library.sqlite
+10000 files: 0 added, 0 updated, 0 moved, 0 removed, 0 unreadable, 0 offloaded (read 0)
+scan time: 0.73 s; longest main-actor stall: 5 ms
+library: 10000 tracks, 954 albums, 288 artists, 957 cover images, 2 h of audio
+database: 8.8 MB at <scratch>/db/library.sqlite
+songs, album order             40.8 ms  (10000 rows)
+songs, by title                40.8 ms  (10000 rows)
+songs, by quality desc         36.6 ms  (10000 rows)
+artists                        10.0 ms  (288 rows)
+one artist's songs              4.7 ms  (190 rows)
+one artist's albums             3.7 ms  (19 rows)
+albums                          8.9 ms  (954 rows)
+one album's songs               0.3 ms  (10 rows)
+playlists                       0.1 ms  (0 rows)
+search "a" (1000)              11.0 ms  (1000 rows)
+search "a" by title             9.8 ms  (1000 rows)
+tags for 200 queued files      10.1 ms  (200 rows)
+
+Nine silent fixtures • separate scratch database, search, browse and recovery
+9 files: 9 added, 0 updated, 0 moved, 0 removed, 0 unreadable, 0 offloaded (read 9)
+scan time: 0.01 s; longest main-actor stall: 1 ms
+library: 9 tracks, 0 albums, 0 artists, 0 cover images, 0 h of audio
+database: 0.4 MB at <scratch>/library.sqlite
+9 files: 0 added, 0 updated, 0 moved, 0 removed, 0 unreadable, 0 offloaded (read 0)
+scan time: 0.00 s; longest main-actor stall: 0 ms
+library: 9 tracks, 0 albums, 0 artists, 0 cover images, 0 h of audio
+database: 0.4 MB at <scratch>/library.sqlite
+tone-44k1 · ?  [MP3 44.1 kHz]
+tone-dsd64 · ?  [DSD64 2822.4 kHz]
+tone-dsd128 · ?  [DSD128 5644.8 kHz]
+tone-44k1-mono · ?  [FLAC 44.1 kHz]
+tone-44k1-16 · ?  [FLAC 44.1 kHz]
+tone-192k-24 · ?  [FLAC 192 kHz]
+tone-96k-24 · ?  [FLAC 96 kHz]
+tone-88k2-24 · ?  [ALAC 88.2 kHz]
+tone-48k-aac · ?  [AAC 48 kHz]
+9 results in 1 ms
+songs, album order              0.1 ms  (9 rows)
+songs, by title                 0.1 ms  (9 rows)
+songs, by quality desc          0.1 ms  (9 rows)
+artists                         0.2 ms  (0 rows)
+albums                          0.1 ms  (0 rows)
+playlists                       0.1 ms  (0 rows)
+search "a" (1000)               0.2 ms  (1 rows)
+search "a" by title             0.2 ms  (1 rows)
+tags for 200 queued files       0.3 ms  (9 rows)
+backed up 9 tracks, 0 playlists, 0 plays to <scratch>/backup.sqlite
+restored 9 tracks, 0 playlists, 0 plays from 30/12/2026, 10.56 (app miniampctl); 0 settings in the backup, not applied here
+library: 9 tracks, 0 albums, 0 artists, 0 cover images, 0 h of audio
+database: 0.2 MB at <scratch>/restored.sqlite

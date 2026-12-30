@@ -1,0 +1,17 @@
+M14 • 2026-12-30 • Release miniampctl
+
+External Headphones (default)
+Stereo, 32-bit float, supported rates 44.1, 48, 88.2 and 96 kHz
+
+Two 10-second PCM fixtures, 330 Hz then 440 Hz, app volume 0%
+  0.15s ▶ PCM 44.1 kHz 16-bit → External Headphones @ 44.1 kHz [44.1 kHz, 32-bit float, 2 ch] — native rate; app volume 0%
+ 10.20s   → 440.wav, at 0.05s of it
+ 13.01s ■ stopped; device External Headphones at 44.1 kHz, hog owner after stop: none
+
+  0.08s ▶ PCM 44.1 kHz 16-bit → External Headphones @ 44.1 kHz [44.1 kHz, 32-bit float, 2 ch] — native rate; DSP: EQ Rock, -4.0 dB, crossfade 2 s; app volume 0%
+  8.09s   → 440.wav, at 0.01s of it
+ 13.03s ■ stopped; device External Headphones at 44.1 kHz, hog owner after stop: none
+
+Silent FLAC resampling check
+  0.18s ▶ FLAC 192 kHz 24-bit → External Headphones @ 96 kHz [96 kHz, 32-bit float, 2 ch] — RESAMPLED (192 kHz → 96 kHz)
+  3.01s ■ stopped; device External Headphones at 96 kHz, hog owner after stop: none
