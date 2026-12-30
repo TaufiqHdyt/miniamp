@@ -1,5 +1,5 @@
 // From the repository root, with build/ present:
-// swiftc -swift-version 6 App/Sources/Player/NowPlayingArtwork.swift scripts/check-now-playing-artwork.swift -o build/ArtworkCheck && build/ArtworkCheck
+// swiftc -swift-version 6 App/Sources/Integrations/NowPlayingArtwork.swift scripts/checks/check-now-playing-artwork.swift -o build/ArtworkCheck && build/ArtworkCheck
 import AppKit
 import MediaPlayer
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates a fake music library for scan benchmarks.
 
-Usage: scripts/make-library.py [tracks] [output-dir]   (default: 10000, /tmp/miniamp-library)
+Usage: scripts/fixtures/make-library.py [tracks] [output-dir]   (default: 10000, /tmp/miniamp-library)
 
 Albums of 10 one-second tracks under Artist/Album/, by format:
   60% MP3 with ID3v2 tags and an embedded cover,

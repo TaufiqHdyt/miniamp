@@ -9,3 +9,5 @@ Use [GitHub Issues](https://github.com/TaufiqHdyt/miniamp/issues) for bugs and f
 3. In the pull request, describe the behavior you changed and how you verified it. For visible changes, include a screenshot if it helps explain the result.
 
 Edit `project.yml` when changing project settings. `make project` regenerates the Xcode project. Use `make fixtures` to create synthetic audio for local playback checks.
+
+See [Where to put a change](docs/architecture/README.md) for source and test locations.
